@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/cesto93/go-asr-bot/config"
 	"github.com/cesto93/go-asr-bot/internal/asr"
@@ -22,8 +23,10 @@ type Server interface {
 
 type Handler struct {
 	bot    *tgbotapi.BotAPI
-	asr    asr.Engine
 	server Server
+
+	mu  sync.RWMutex
+	asr asr.Engine
 }
 
 var BotCommands = []tgbotapi.BotCommand{
@@ -56,7 +59,15 @@ func New(bot *tgbotapi.BotAPI, asr asr.Engine, server Server) *Handler {
 }
 
 func (h *Handler) SetASR(asr asr.Engine) {
+	h.mu.Lock()
 	h.asr = asr
+	h.mu.Unlock()
+}
+
+func (h *Handler) engine() asr.Engine {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.asr
 }
 
 func (h *Handler) HandleMessage(msg *tgbotapi.Message) error {
@@ -102,7 +113,7 @@ func (h *Handler) handleStatus(msg *tgbotapi.Message) error {
 	if lang == "" {
 		text = fmt.Sprintf("Model: %s\nLanguage: (not set)", model)
 	}
-	if h.asr == nil {
+	if h.engine() == nil {
 		text += "\nASR: unavailable"
 	}
 

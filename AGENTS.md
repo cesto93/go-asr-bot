@@ -189,11 +189,15 @@ Each model variant lives in its own subdirectory named after the model `.gguf` f
 
 ## Notes
 
-- Model download uses `net/http` directly (`http.Get` + `io.Copy`), writing files to `MODELS_DIR/<model-file>/<model-file>`. The file is written to `<name>.part` and renamed on success, so an interrupted download is never mistaken for a complete model.
+- Model download uses `net/http` directly, writing files to `MODELS_DIR/<model-file>/<model-file>`. The file is written to `<name>.part` and renamed on success, so an interrupted download is never mistaken for a complete model.
+- Downloads use a dedicated client (`downloadClient` in `config/download.go`) with dial/TLS/response-header timeouts and a 2 minute idle watchdog: if no bytes arrive for that long the request is cancelled and the download fails instead of hanging. Progress is logged every 15s, and a `Content-Length` mismatch aborts the download.
 - `DownloadModelTo(variant, dir)` backs both `DownloadModel` (uses `MODELS_DIR`) and `pull --model-path`.
 - If a model directory contains a subdirectory instead of the expected file (e.g. from an older download), `ResolveModelPath` in `config/models.go` drills one level deeper automatically.
 - Model paths also support an `mmproj-*` sidecar file (not currently used by CrispASR, but kept for potential future mmproj support).
 - The `--model` flag and `/setmodel` command accept variant names (e.g. `parakeet-tdt-0.6b-v3-q8_0`), not raw file paths.
+- `Bot.Run` handles every update in its own goroutine, so a long model download/load or a transcription never blocks the rest of the bot. Because of that, shared state is guarded: `Bot.mu` (engine, model name, cfg, authorized user), `Handler.mu` (current `asr.Engine`) and `crispasrEngine.mu` (serializes all calls into a CrispASR session). Keep that ordering — never call back into `Bot` while holding `Handler.mu`.
+- `Bot.SetModel` is single-flight (`switchMu` with `TryLock`): a second click while a switch is running gets "a model switch is already in progress" instead of starting another download. It downloads if needed, closes the old engine **before** loading the new one (two models in memory can OOM the container), restores the previous model if loading fails, and logs every step (download, close, load, switch) with timings.
+- A stuck model switch should be visible in the logs. If there are no new log lines at all, the process is dead (check `docker ps`/OOM kills), not blocked.
 
 ## Conventions
 
@@ -209,4 +213,4 @@ Each model variant lives in its own subdirectory named after the model `.gguf` f
 - Model selection is graphical: `/models`, `/setmodel` (no args) and the "Change model" button in `/status` all send an inline keyboard built in `internal/handlers/menu.go`.
 - Buttons use callback data prefixed with `mdl:` (`mdl:menu`, `mdl:close`, `mdl:set:<variant>`). Inline keyboards are limited to 64 bytes per callback payload, so keep the prefix short.
 - Labels mark the active model with `(active)` and models not stored locally with `(download)`; selecting one triggers the download in `Bot.SetModel`.
-- Callback queries are dispatched in `Bot.Run` (`internal/bot/bot.go`) with the same `USER_ID` authorization as messages, then handled by `Handler.HandleCallback`.
+- Callback queries are dispatched in `Bot.Run` (`internal/bot/bot.go`) with the same `USER_ID` authorization as messages, then handled by `Handler.HandleCallback` in a separate goroutine. The callback is answered immediately, then the menu message is edited to "Switching to ..." while `Bot.SetModel` runs, and edited again with the refreshed menu (or the failure) when it returns.

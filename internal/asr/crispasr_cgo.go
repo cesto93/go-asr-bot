@@ -36,10 +36,13 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
+	"time"
 	"unsafe"
 )
 
 type crispasrEngine struct {
+	mu       sync.RWMutex
 	session  *C.CrispasrSession
 	language string
 }
@@ -47,6 +50,9 @@ type crispasrEngine struct {
 func newCrispasr(modelPath string, threads int, lang string) (*crispasrEngine, error) {
 	cpath := C.CString(modelPath)
 	defer C.free(unsafe.Pointer(cpath))
+
+	slog.Info("opening crispasr session", "model", modelPath, "threads", threads)
+	start := time.Now()
 
 	h := C.crispasr_session_open(cpath, C.int(threads))
 	if h == nil {
@@ -64,19 +70,25 @@ func newCrispasr(modelPath string, threads int, lang string) (*crispasrEngine, e
 		C.free(unsafe.Pointer(clang))
 	}
 
+	slog.Info("crispasr session opened", "model", modelPath, "elapsed", time.Since(start).Round(time.Millisecond))
+
 	engine.warmup()
 
 	return engine, nil
 }
 
 func (e *crispasrEngine) warmup() {
+	start := time.Now()
 	silence := make([]float32, 8000)
 	if _, err := e.Transcribe(silence); err != nil {
 		slog.Warn("warmup transcribe failed (non-fatal)", "err", err)
 	}
+	slog.Info("crispasr warmup done", "elapsed", time.Since(start).Round(time.Millisecond))
 }
 
 func (e *crispasrEngine) Init() error {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
 	if e.session == nil {
 		return fmt.Errorf("crispasr engine not created")
 	}
@@ -84,6 +96,8 @@ func (e *crispasrEngine) Init() error {
 }
 
 func (e *crispasrEngine) Close() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	if e.session != nil {
 		C.crispasr_session_close(e.session)
 		e.session = nil
@@ -91,6 +105,8 @@ func (e *crispasrEngine) Close() {
 }
 
 func (e *crispasrEngine) SetLanguage(lang string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	e.language = lang
 	if e.session != nil {
 		clang := C.CString(lang)
@@ -104,10 +120,16 @@ func (e *crispasrEngine) SampleRate() int {
 }
 
 func (e *crispasrEngine) Transcribe(pcm []float32) (string, error) {
-	return e.TranscribeLang(pcm, e.language)
+	e.mu.RLock()
+	lang := e.language
+	e.mu.RUnlock()
+	return e.TranscribeLang(pcm, lang)
 }
 
 func (e *crispasrEngine) TranscribeLang(pcm []float32, lang string) (string, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
 	if e.session == nil {
 		return "", fmt.Errorf("engine not initialized")
 	}

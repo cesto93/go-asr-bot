@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestDownloadModelTo(t *testing.T) {
@@ -36,6 +37,36 @@ func TestDownloadModelTo(t *testing.T) {
 
 	if _, err := os.Stat(dest + ".part"); !os.IsNotExist(err) {
 		t.Fatalf("temporary file was not removed: %v", err)
+	}
+}
+
+func TestDownloadFileAbortsWhenStalled(t *testing.T) {
+	oldTimeout := downloadIdleTimeout
+	downloadIdleTimeout = 200 * time.Millisecond
+	defer func() { downloadIdleTimeout = oldTimeout }()
+
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "10")
+		w.Write([]byte("01234"))
+		w.(http.Flusher).Flush()
+		<-release
+	}))
+	defer srv.Close()
+	defer close(release)
+
+	dest := filepath.Join(t.TempDir(), "stalled.gguf")
+
+	start := time.Now()
+	err := downloadFile(srv.URL, dest)
+	if err == nil {
+		t.Fatal("expected stalled download to fail")
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("stalled download took %v, expected it to abort after %v", elapsed, downloadIdleTimeout)
+	}
+	if _, statErr := os.Stat(dest + ".part"); !os.IsNotExist(statErr) {
+		t.Fatalf("partial file was not removed: %v", statErr)
 	}
 }
 

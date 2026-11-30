@@ -9,7 +9,8 @@ import (
 )
 
 func (h *Handler) handleVoice(msg *tgbotapi.Message) error {
-	if h.asr == nil {
+	engine := h.engine()
+	if engine == nil {
 		slog.Warn("ASR model not available for voice message", "chat", msg.Chat.ID)
 		return h.sendText(msg.Chat.ID, "ASR model not available. Please download a model first using `go run . pull --model <name>`.")
 	}
@@ -21,12 +22,12 @@ func (h *Handler) handleVoice(msg *tgbotapi.Message) error {
 		return fmt.Errorf("download voice: %w", err)
 	}
 
-	pcm, err := asr.AudioToPCMBytes(oggData, h.asr.SampleRate())
+	pcm, err := asr.AudioToPCMBytes(oggData, engine.SampleRate())
 	if err != nil {
 		return fmt.Errorf("convert audio: %w", err)
 	}
 
-	text, err := h.asr.Transcribe(pcm)
+	text, err := engine.Transcribe(pcm)
 	if err != nil {
 		return fmt.Errorf("transcribe: %w", err)
 	}
