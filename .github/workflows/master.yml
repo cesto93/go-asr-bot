@@ -25,8 +25,22 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Run unit tests
-        run: CGO_ENABLED=0 go test ./...
+      - name: Run unit tests with coverage
+        run: CGO_ENABLED=0 go test -covermode=atomic -coverprofile=coverage.out ./...
+
+      - name: Print coverage
+        run: |
+          go tool cover -func=coverage.out | tee coverage.txt
+          total=$(go tool cover -func=coverage.out | awk '/^total:/ {print $NF}')
+          {
+            echo "### Code coverage"
+            echo ""
+            echo "Total: **${total}**"
+            echo ""
+            echo '```'
+            cat coverage.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
   build:
     strategy:
