@@ -199,6 +199,21 @@ Each model variant lives in its own subdirectory named after the model `.gguf` f
 - `Bot.SetModel` is single-flight (`switchMu` with `TryLock`): a second click while a switch is running gets "a model switch is already in progress" instead of starting another download. It downloads if needed, closes the old engine **before** loading the new one (two models in memory can OOM the container), restores the previous model if loading fails, and logs every step (download, close, load, switch) with timings.
 - A stuck model switch should be visible in the logs. If there are no new log lines at all, the process is dead (check `docker ps`/OOM kills), not blocked.
 
+## Tests
+
+Run the suite without CGO so the CrispASR bridge is not linked (CI uses the same command):
+
+```bash
+CGO_ENABLED=0 go test ./...
+CGO_ENABLED=0 go test -covermode=atomic -coverprofile=coverage.out ./...
+```
+
+- `config/`: config precedence (defaults < YAML < env), `Save`/`Load` round trip and permissions, `ResolveModelPath` layouts, and the download pipeline (skip existing files, mmproj sidecars, bad status, incomplete body, idle watchdog).
+- `internal/handlers/`: command and callback routing against a fake Telegram API (`httptest` + `tgbotapi.NewBotAPIWithAPIEndpoint`), model menu labels, `findGGUF`, `downloadedModels`, `HelpText`.
+- `internal/bot/`: authorization, message classification, single-flight `SetModel`, language persistence and `Reload`.
+- `internal/asr/`: backend factory wiring and `AudioToPCM*` temp-file handling via an injected `crispASRLoad`.
+- `cmd/`: `humanSize`, recursive `findGGUF`, variant/backend lookup and `listModels` output.
+
 ## Conventions
 
 - **No comments** in code unless necessary for non-obvious logic
