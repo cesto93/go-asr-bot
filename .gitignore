@@ -5,3 +5,4 @@ lib-imported/
 lib/
 *.deb
 config.yaml
+coverage.out
