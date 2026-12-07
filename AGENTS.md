@@ -81,6 +81,8 @@ The pre-built tarball is cached in `lib-imported/` — no CMake or submodule nee
 
 The CrispASR version is defined in `scripts/crispasr-version.sh`, which `scripts/build-crispasr.sh` sources. The Dockerfile also has its own default (`ARG CRISPASR_VERSION`) and must be bumped in the same commit.
 
+`build-crispasr.sh` does not check the tarball's version, so after bumping `CRISPASR_VERSION` delete and re-download `lib-imported/libcrispasr-linux-<arch>.tar.gz`; otherwise `go generate` silently links the old libraries. `strings lib/crispasr/build/src/libcrispasr.so | grep -m1 -E '0\\.8\\.[0-9]+'` shows which version is actually linked.
+
 Since v0.8.44 the release tarball ships `crispasr_session.h` alongside `crispasr.h`. The CGO bridge still declares the session prototypes inline (`internal/asr/crispasr_cgo.go`), so copying headers is not part of the flow.
 
 Note: `crispasr_audio_load` (the C ABI path used by the bot) still resamples with miniaudio's linear interpolator. The polyphase resampler added in v0.8.30 is only wired into the CLI's `read_audio_data()`; `crispasr_audio_resample()` is available to callers that need it.
