@@ -57,3 +57,16 @@ func ResolveModelPath(v ModelVariant, filename string) string {
 	}
 	return path
 }
+
+// ModelFileExists reports whether the variant's model file is present and not
+// empty. It does not touch the network, so it is cheap enough for the model
+// menu and for startup.
+func ModelFileExists(variant string) bool {
+	v, ok := ModelVariants[variant]
+	if !ok {
+		return false
+	}
+
+	fi, err := os.Stat(ResolveModelPath(v, v.ModelFile))
+	return err == nil && !fi.IsDir() && fi.Size() > 0
+}

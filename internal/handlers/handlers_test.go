@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/cesto93/go-asr-bot/config"
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
@@ -95,6 +96,7 @@ func (f *fakeTelegram) texts(method string) []string {
 type recordingServer struct {
 	model       string
 	lang        string
+	status      string
 	setModelErr error
 	setLangErr  error
 
@@ -135,6 +137,12 @@ func (s *recordingServer) CurrentLanguage() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.lang
+}
+
+func (s *recordingServer) SwitchStatus() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.status
 }
 
 func (s *recordingServer) setModels() []string {
@@ -237,6 +245,20 @@ func TestHandleStatusListsDownloadedModels(t *testing.T) {
 	text := ft.lastCall(t, "sendMessage").params.Get("text")
 	if !strings.Contains(text, "Downloaded models:") || !strings.Contains(text, downloaded) {
 		t.Fatalf("status does not list downloaded model: %q", text)
+	}
+}
+
+func TestHandleStatusShowsSwitchProgress(t *testing.T) {
+	const status = "cohere-transcribe-q8_0 (downloading, 3s, 12% of 900 MiB)"
+	h, ft := newTestHandler(t, &recordingServer{model: "cohere-transcribe-f16", status: status})
+
+	if err := h.HandleMessage(commandMessage("/status")); err != nil {
+		t.Fatalf("HandleMessage: %v", err)
+	}
+
+	text := ft.lastCall(t, "sendMessage").params.Get("text")
+	if !strings.Contains(text, "Switching: "+status) {
+		t.Fatalf("status does not report the running switch: %q", text)
 	}
 }
 
@@ -415,6 +437,150 @@ func TestHandleCallbackSelectFailureRestoresMenu(t *testing.T) {
 	}
 	if !strings.Contains(last, "Select an ASR model") {
 		t.Fatalf("menu was not restored: %q", last)
+	}
+}
+
+func TestHandleCallbackSelectKeepsKeyboard(t *testing.T) {
+	const target = "parakeet-tdt-0.6b-v3-q5_0"
+	h, ft := newTestHandler(t, &recordingServer{model: "cohere-transcribe-f16"})
+
+	if err := h.HandleCallback(callbackQuery(callbackModelSelect + target)); err != nil {
+		t.Fatalf("HandleCallback: %v", err)
+	}
+
+	edits := ft.callsFor("editMessageText")
+	if len(edits) == 0 {
+		t.Fatal("no edits recorded")
+	}
+	markup := edits[0].params.Get("reply_markup")
+	if !strings.Contains(markup, callbackModelSelect+target) {
+		t.Fatalf("switching edit dropped the model keyboard: %q", markup)
+	}
+}
+
+func TestHandleCallbackSelectWhileSwitching(t *testing.T) {
+	const target = "parakeet-tdt-0.6b-v3-q5_0"
+	const status = "parakeet-tdt-0.6b-v3-q8_0 (loading, 12s)"
+	srv := &recordingServer{model: "cohere-transcribe-f16", status: status}
+	h, ft := newTestHandler(t, srv)
+
+	if err := h.HandleCallback(callbackQuery(callbackModelSelect + target)); err != nil {
+		t.Fatalf("HandleCallback: %v", err)
+	}
+
+	if got := srv.setModels(); len(got) != 0 {
+		t.Fatalf("SetModel calls = %v, want none", got)
+	}
+	answer := ft.lastCall(t, "answerCallbackQuery").params.Get("text")
+	if !strings.Contains(answer, "Already switching") || !strings.Contains(answer, status) {
+		t.Fatalf("callback answer = %q", answer)
+	}
+	if edits := ft.callsFor("editMessageText"); len(edits) != 0 {
+		t.Fatalf("menu was rewritten during a running switch: %d edits", len(edits))
+	}
+}
+
+type blockingServer struct {
+	model        string
+	switchStatus string
+	started      chan struct{}
+	release      chan struct{}
+
+	mu     sync.Mutex
+	status string
+}
+
+func (s *blockingServer) SetLanguage(string) error { return nil }
+func (s *blockingServer) SetModel(string) error {
+	s.mu.Lock()
+	s.status = s.switchStatus
+	s.mu.Unlock()
+
+	close(s.started)
+	<-s.release
+	return nil
+}
+func (s *blockingServer) CurrentModel() string { return s.model }
+func (s *blockingServer) CurrentLanguage() string {
+	return ""
+}
+func (s *blockingServer) SwitchStatus() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.status
+}
+
+func TestHandleCallbackRefreshesMenuDuringSwitch(t *testing.T) {
+	old := menuRefreshInterval
+	menuRefreshInterval = 5 * time.Millisecond
+	defer func() { menuRefreshInterval = old }()
+
+	const target = "parakeet-tdt-0.6b-v3-q5_0"
+	const status = "parakeet-tdt-0.6b-v3-q8_0 (loading, 2s)"
+
+	srv := &blockingServer{
+		model:        "cohere-transcribe-f16",
+		switchStatus: status,
+		started:      make(chan struct{}),
+		release:      make(chan struct{}),
+	}
+	h, ft := newTestHandler(t, srv)
+
+	done := make(chan error, 1)
+	go func() { done <- h.HandleCallback(callbackQuery(callbackModelSelect + target)) }()
+
+	<-srv.started
+
+	deadline := time.Now().Add(2 * time.Second)
+	for len(ft.callsFor("editMessageText")) < 2 {
+		if time.Now().After(deadline) {
+			t.Fatal("menu was not refreshed while the switch was running")
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	texts := ft.texts("editMessageText")
+	if !strings.Contains(texts[len(texts)-1], "Switching: "+status) {
+		t.Fatalf("refresh does not show the switch status: %q", texts[len(texts)-1])
+	}
+
+	close(srv.release)
+	if err := <-done; err != nil {
+		t.Fatalf("HandleCallback: %v", err)
+	}
+}
+
+func TestHandleCallbackKeepsMenuOnConcurrentSwitch(t *testing.T) {
+	const target = "parakeet-tdt-0.6b-v3-q5_0"
+	const status = "parakeet-tdt-0.6b-v3-q8_0 (loading, 4s)"
+
+	srv := &blockingServer{
+		model:        "cohere-transcribe-f16",
+		switchStatus: status,
+		started:      make(chan struct{}),
+		release:      make(chan struct{}),
+	}
+	h, ft := newTestHandler(t, srv)
+
+	done := make(chan error, 1)
+	go func() { done <- h.HandleCallback(callbackQuery(callbackModelSelect + target)) }()
+	<-srv.started
+
+	editsBefore := len(ft.callsFor("editMessageText"))
+	if err := h.HandleCallback(callbackQuery(callbackModelSelect + target)); err != nil {
+		t.Fatalf("HandleCallback: %v", err)
+	}
+	if got := len(ft.callsFor("editMessageText")); got != editsBefore {
+		t.Fatalf("second click edited the menu %d times while a switch was running", got-editsBefore)
+	}
+	answer := ft.lastCall(t, "answerCallbackQuery").params.Get("text")
+	if !strings.Contains(answer, "Already switching") {
+		t.Fatalf("second click answer = %q", answer)
+	}
+
+	close(srv.release)
+	if err := <-done; err != nil {
+		t.Fatalf("HandleCallback: %v", err)
 	}
 }
 

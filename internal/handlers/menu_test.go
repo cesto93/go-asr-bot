@@ -10,14 +10,16 @@ import (
 )
 
 type fakeServer struct {
-	model string
-	lang  string
+	model  string
+	lang   string
+	status string
 }
 
 func (f fakeServer) SetLanguage(string) error { return nil }
 func (f fakeServer) SetModel(string) error    { return nil }
 func (f fakeServer) CurrentModel() string     { return f.model }
 func (f fakeServer) CurrentLanguage() string  { return f.lang }
+func (f fakeServer) SwitchStatus() string     { return f.status }
 
 func TestModelKeyboardLabelsAndData(t *testing.T) {
 	dir := t.TempDir()
@@ -116,5 +118,19 @@ func TestStatusKeyboardOpensMenu(t *testing.T) {
 	btn := kb.InlineKeyboard[0][0]
 	if btn.CallbackData == nil || *btn.CallbackData != callbackModelMenu {
 		t.Fatalf("status button does not open menu: %v", btn.CallbackData)
+	}
+}
+
+func TestModelMenuShowsSwitchStatus(t *testing.T) {
+	const status = "parakeet-tdt-0.6b-v3-q8_0 (loading, 3s)"
+
+	text := (&Handler{server: fakeServer{model: "cohere-transcribe-f16", status: status}}).modelMenuText()
+	if !strings.Contains(text, "Switching: "+status) {
+		t.Fatalf("menu does not report the running switch: %q", text)
+	}
+
+	text = (&Handler{server: fakeServer{model: "cohere-transcribe-f16"}}).modelMenuText()
+	if strings.Contains(text, "Switching:") {
+		t.Fatalf("idle menu reports a switch: %q", text)
 	}
 }

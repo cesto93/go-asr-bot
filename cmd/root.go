@@ -57,7 +57,7 @@ var rootCmd = &cobra.Command{
 			slog.Warn("models directory unavailable, model downloads will fail", "err", err)
 		}
 
-		if _, err := os.Stat(modelPath); os.IsNotExist(err) {
+		if !config.ModelFileExists(modelName) {
 			slog.Info("downloading model", "path", modelPath)
 			if err := config.DownloadModel(modelName); err != nil {
 				slog.Warn("failed to download model — ASR unavailable", "name", modelName, "err", err)

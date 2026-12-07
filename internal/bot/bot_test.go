@@ -1,12 +1,18 @@
 package bot
 
 import (
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/cesto93/go-asr-bot/config"
+	"github.com/cesto93/go-asr-bot/internal/asr"
+	"github.com/cesto93/go-asr-bot/internal/handlers"
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 )
 
@@ -177,5 +183,159 @@ func TestReloadUpdatesConfigAndEngine(t *testing.T) {
 	}
 	if engine.lang != "de" {
 		t.Fatalf("engine language = %q, want de", engine.lang)
+	}
+}
+
+var errLoadFailed = errors.New("load failed")
+
+func registerVariant(t *testing.T, name, body string) config.ModelVariant {
+	t.Helper()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+		if r.Method == http.MethodHead {
+			return
+		}
+		w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+
+	v := config.ModelVariant{ModelFile: name + ".gguf", BaseURL: srv.URL, Backend: "crispasr"}
+	config.ModelVariants[name] = v
+	t.Cleanup(func() { delete(config.ModelVariants, name) })
+
+	return v
+}
+
+func writeModelFile(t *testing.T, v config.ModelVariant, body string) string {
+	t.Helper()
+
+	path := filepath.Join(config.ModelsDir(), v.ModelFile, v.ModelFile)
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestSetModelTracksSwitchState(t *testing.T) {
+	t.Setenv("MODELS_DIR", t.TempDir())
+	t.Setenv("CONFIG_PATH", filepath.Join(t.TempDir(), "config.yaml"))
+
+	const target = "test-switch-target"
+	v := registerVariant(t, target, "model")
+	writeModelFile(t, v, "model")
+
+	loaded := make(chan struct{})
+	release := make(chan struct{})
+	b := &Bot{
+		cfg: &config.Config{Language: "it"},
+		newEngine: func(*config.Config, string, string, string) (asr.Engine, error) {
+			close(loaded)
+			<-release
+			return &stubEngine{}, nil
+		},
+	}
+	b.handlers = handlers.New(nil, nil, b)
+
+	done := make(chan error, 1)
+	go func() { done <- b.SetModel(target) }()
+
+	<-loaded
+	if status := b.SwitchStatus(); !strings.Contains(status, target) || !strings.Contains(status, "loading") {
+		t.Fatalf("SwitchStatus() = %q, want target and stage", status)
+	}
+
+	err := b.SetModel(target)
+	if err == nil || !strings.Contains(err.Error(), "already in progress") || !strings.Contains(err.Error(), target) {
+		t.Fatalf("SetModel() while switching = %v, want a busy error naming %s", err, target)
+	}
+
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatalf("SetModel: %v", err)
+	}
+	if status := b.SwitchStatus(); status != "" {
+		t.Fatalf("SwitchStatus() after the switch = %q, want empty", status)
+	}
+	if got := b.CurrentModel(); got != target {
+		t.Fatalf("CurrentModel() = %q, want %q", got, target)
+	}
+	if !b.hasEngine() {
+		t.Fatal("engine was not installed")
+	}
+}
+
+func TestSetModelRestoresPreviousOnLoadFailure(t *testing.T) {
+	t.Setenv("MODELS_DIR", t.TempDir())
+	t.Setenv("CONFIG_PATH", filepath.Join(t.TempDir(), "config.yaml"))
+
+	const prev, target = "test-restore-prev", "test-restore-target"
+	prevVariant := registerVariant(t, prev, "prev")
+	targetVariant := registerVariant(t, target, "target")
+	prevPath := writeModelFile(t, prevVariant, "prev")
+	targetPath := writeModelFile(t, targetVariant, "target")
+
+	previous := &stubEngine{}
+	b := &Bot{modelName: prev, modelPath: prevPath, cfg: &config.Config{}, engine: previous}
+	b.handlers = handlers.New(nil, previous, b)
+	b.newEngine = func(_ *config.Config, modelPath, _, _ string) (asr.Engine, error) {
+		if modelPath == targetPath {
+			return nil, errLoadFailed
+		}
+		return &stubEngine{lang: "restored"}, nil
+	}
+
+	err := b.SetModel(target)
+	if !errors.Is(err, errLoadFailed) {
+		t.Fatalf("SetModel() error = %v, want %v", err, errLoadFailed)
+	}
+	if got := b.CurrentModel(); got != prev {
+		t.Fatalf("CurrentModel() = %q, want the previous model %q", got, prev)
+	}
+	if !b.hasEngine() {
+		t.Fatal("previous engine was not restored")
+	}
+}
+
+func TestSetModelRedownloadsTruncatedModel(t *testing.T) {
+	t.Setenv("MODELS_DIR", t.TempDir())
+	t.Setenv("CONFIG_PATH", filepath.Join(t.TempDir(), "config.yaml"))
+
+	const target = "test-truncated"
+	v := registerVariant(t, target, "full-model-bytes")
+	path := writeModelFile(t, v, "trunc")
+
+	var calls int
+	b := &Bot{
+		cfg: &config.Config{},
+		newEngine: func(*config.Config, string, string, string) (asr.Engine, error) {
+			calls++
+			if calls == 1 {
+				return nil, errLoadFailed
+			}
+			return &stubEngine{}, nil
+		},
+	}
+	b.handlers = handlers.New(nil, nil, b)
+
+	if err := b.SetModel(target); err != nil {
+		t.Fatalf("SetModel: %v", err)
+	}
+	if calls != 2 {
+		t.Fatalf("engine factory called %d times, want 2", calls)
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read repaired model: %v", err)
+	}
+	if string(data) != "full-model-bytes" {
+		t.Fatalf("model file was not re-downloaded: %q", data)
+	}
+	if got := b.CurrentModel(); got != target {
+		t.Fatalf("CurrentModel() = %q, want %q", got, target)
 	}
 }

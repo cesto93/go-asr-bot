@@ -19,6 +19,7 @@ type Server interface {
 	SetModel(name string) error
 	CurrentModel() string
 	CurrentLanguage() string
+	SwitchStatus() string
 }
 
 type Handler struct {
@@ -115,6 +116,9 @@ func (h *Handler) handleStatus(msg *tgbotapi.Message) error {
 	}
 	if h.engine() == nil {
 		text += "\nASR: unavailable"
+	}
+	if status := h.server.SwitchStatus(); status != "" {
+		text += "\nSwitching: " + status
 	}
 
 	models := downloadedModels()

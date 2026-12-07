@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -58,7 +59,7 @@ func TestDownloadFileAbortsWhenStalled(t *testing.T) {
 	dest := filepath.Join(t.TempDir(), "stalled.gguf")
 
 	start := time.Now()
-	err := downloadFile(srv.URL, dest)
+	err := downloadFileWithProgress(srv.URL, dest, nil)
 	if err == nil {
 		t.Fatal("expected stalled download to fail")
 	}
@@ -105,6 +106,146 @@ func TestDownloadModelToSkipsExistingFiles(t *testing.T) {
 	}
 	if got, err := os.ReadFile(dest); err != nil || string(got) != "already here" {
 		t.Fatalf("existing file was modified: %q, %v", got, err)
+	}
+}
+
+func TestDownloadModelWithProgress(t *testing.T) {
+	const body = "progress-body"
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "13")
+		w.Write([]byte(body))
+	}))
+	defer srv.Close()
+
+	const variant = "test-progress"
+	ModelVariants[variant] = ModelVariant{ModelFile: "progress.gguf", BaseURL: srv.URL}
+	defer delete(ModelVariants, variant)
+	t.Setenv("MODELS_DIR", t.TempDir())
+
+	var total int64
+	var last int64
+	err := DownloadModelWithProgress(variant, func(written, size int64) {
+		last = written
+		total = size
+	})
+	if err != nil {
+		t.Fatalf("DownloadModelWithProgress: %v", err)
+	}
+	if total != int64(len(body)) {
+		t.Fatalf("reported total = %d, want %d", total, len(body))
+	}
+	if last != int64(len(body)) {
+		t.Fatalf("reported written = %d, want %d", last, len(body))
+	}
+}
+
+func TestRepairModel(t *testing.T) {
+	const body = "complete-model"
+	const variant = "test-repair"
+	const file = "repair.gguf"
+
+	var downloads int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", fmt.Sprint(len(body)))
+		if r.Method == http.MethodHead {
+			return
+		}
+		downloads++
+		w.Write([]byte(body))
+	}))
+	defer srv.Close()
+
+	ModelVariants[variant] = ModelVariant{ModelFile: file, BaseURL: srv.URL}
+	defer delete(ModelVariants, variant)
+
+	dir := t.TempDir()
+	t.Setenv("MODELS_DIR", dir)
+
+	path := filepath.Join(dir, file, file)
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("complete file is left alone", func(t *testing.T) {
+		if err := os.WriteFile(path, []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+		repaired, err := RepairModel(variant, nil)
+		if err != nil {
+			t.Fatalf("RepairModel: %v", err)
+		}
+		if repaired {
+			t.Fatal("RepairModel re-downloaded a complete model")
+		}
+	})
+
+	t.Run("truncated file is downloaded again", func(t *testing.T) {
+		if err := os.WriteFile(path, []byte("trunc"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		repaired, err := RepairModel(variant, nil)
+		if err != nil {
+			t.Fatalf("RepairModel: %v", err)
+		}
+		if !repaired {
+			t.Fatal("RepairModel did not repair a truncated model")
+		}
+		if downloads != 1 {
+			t.Fatalf("downloads = %d, want 1", downloads)
+		}
+		got, err := os.ReadFile(path)
+		if err != nil || string(got) != body {
+			t.Fatalf("model content = %q, %v", got, err)
+		}
+	})
+
+	t.Run("unreachable host keeps the local file", func(t *testing.T) {
+		srv.Close()
+		if err := os.WriteFile(path, []byte("offline"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		repaired, err := RepairModel(variant, nil)
+		if err != nil {
+			t.Fatalf("RepairModel: %v", err)
+		}
+		if repaired {
+			t.Fatal("RepairModel re-downloaded while offline")
+		}
+		if got, _ := os.ReadFile(path); string(got) != "offline" {
+			t.Fatalf("offline file was modified: %q", got)
+		}
+	})
+}
+
+func TestModelFileExists(t *testing.T) {
+	const variant = "test-exists"
+	ModelVariants[variant] = ModelVariant{ModelFile: "exists.gguf", BaseURL: "http://example.invalid"}
+	defer delete(ModelVariants, variant)
+
+	dir := t.TempDir()
+	t.Setenv("MODELS_DIR", dir)
+
+	if ModelFileExists(variant) {
+		t.Fatal("missing model reported as present")
+	}
+
+	path := filepath.Join(dir, "exists.gguf", "exists.gguf")
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if ModelFileExists(variant) {
+		t.Fatal("empty model reported as present")
+	}
+
+	if err := os.WriteFile(path, []byte("GGUF"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if !ModelFileExists(variant) {
+		t.Fatal("present model reported as missing")
 	}
 }
 
@@ -158,7 +299,7 @@ func TestDownloadFileRejectsBadStatus(t *testing.T) {
 	defer srv.Close()
 
 	dest := filepath.Join(t.TempDir(), "missing.gguf")
-	err := downloadFile(srv.URL, dest)
+	err := downloadFileWithProgress(srv.URL, dest, nil)
 	if err == nil {
 		t.Fatal("expected error for non-200 response")
 	}
@@ -178,7 +319,7 @@ func TestDownloadFileRejectsIncompleteBody(t *testing.T) {
 	defer srv.Close()
 
 	dest := filepath.Join(t.TempDir(), "short.gguf")
-	if err := downloadFile(srv.URL, dest); err == nil {
+	if err := downloadFileWithProgress(srv.URL, dest, nil); err == nil {
 		t.Fatal("expected error for incomplete body")
 	}
 	if _, err := os.Stat(dest + ".part"); !os.IsNotExist(err) {

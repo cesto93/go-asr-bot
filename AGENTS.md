@@ -143,6 +143,8 @@ docker compose up -d
 
 Requires a `.env` file with `TELEGRAM_BOT_TOKEN` set.
 
+`docker-compose.yml` deliberately leaves `ASR_DEFAULT_MODEL` and `ASR_LANGUAGE` empty by default: a non-empty value there overrides `config.yaml` on every start (viper gives env precedence and ignores empty variables), so a model picked with `/setmodel` would silently revert on the next restart.
+
 Data lives in named volumes, never in the project directory: `asr-data` is mounted at `/opt/go-asr-bot` (config.yaml) and `asr-models` at `/opt/go-asr-bot/models`. Do not bind-mount the repository at `/opt/go-asr-bot`: if that host directory is deleted or replaced (e.g. `rm -rf` + re-clone) while the container keeps running, the bind mount is orphaned and every path below it fails with `ENOENT` (`mkdir /opt/go-asr-bot/models: no such file or directory`). The container then has to be recreated with `docker compose up -d --force-recreate`.
 
 `scripts/install.sh` pulls the published multi-arch image from GHCR (it does not build locally).
@@ -191,13 +193,16 @@ Each model variant lives in its own subdirectory named after the model `.gguf` f
 
 - Model download uses `net/http` directly, writing files to `MODELS_DIR/<model-file>/<model-file>`. The file is written to `<name>.part` and renamed on success, so an interrupted download is never mistaken for a complete model.
 - Downloads use a dedicated client (`downloadClient` in `config/download.go`) with dial/TLS/response-header timeouts and a 2 minute idle watchdog: if no bytes arrive for that long the request is cancelled and the download fails instead of hanging. Progress is logged every 15s, and a `Content-Length` mismatch aborts the download.
-- `DownloadModelTo(variant, dir)` backs both `DownloadModel` (uses `MODELS_DIR`) and `pull --model-path`.
+- `DownloadModelTo(variant, dir)` backs both `DownloadModel` (uses `MODELS_DIR`) and `pull --model-path`. `DownloadModelWithProgress` adds a byte-progress callback used by the bot menu.
 - If a model directory contains a subdirectory instead of the expected file (e.g. from an older download), `ResolveModelPath` in `config/models.go` drills one level deeper automatically.
+- `ModelFileExists` (stat only, no network) is what the bot and startup use to decide whether to download; `RepairModel` is the heavier variant: it HEADs the published file, compares `Content-Length` with the local size, and re-downloads when they differ. This exists because a model left truncated by an interrupted download of an older release was never picked up again (the file already existed) and failed to load on every selection.
 - Model paths also support an `mmproj-*` sidecar file (not currently used by CrispASR, but kept for potential future mmproj support).
 - The `--model` flag and `/setmodel` command accept variant names (e.g. `parakeet-tdt-0.6b-v3-q8_0`), not raw file paths.
 - `Bot.Run` handles every update in its own goroutine, so a long model download/load or a transcription never blocks the rest of the bot. Because of that, shared state is guarded: `Bot.mu` (engine, model name, cfg, authorized user), `Handler.mu` (current `asr.Engine`) and `crispasrEngine.mu` (serializes all calls into a CrispASR session). Keep that ordering — never call back into `Bot` while holding `Handler.mu`.
-- `Bot.SetModel` is single-flight (`switchMu` with `TryLock`): a second click while a switch is running gets "a model switch is already in progress" instead of starting another download. It downloads if needed, closes the old engine **before** loading the new one (two models in memory can OOM the container), restores the previous model if loading fails, and logs every step (download, close, load, switch) with timings.
-- A stuck model switch should be visible in the logs. If there are no new log lines at all, the process is dead (check `docker ps`/OOM kills), not blocked.
+- `Bot.SetModel` is single-flight (`switchMu` with `TryLock`): a second click while a switch is running is refused instead of starting another download. The refusal names what is running (`model (stage, elapsed)`), because a slow download/load used to be indistinguishable from a wedged one. It downloads if needed, closes the old engine **before** loading the new one (two models in memory can OOM the container), restores the previous model if loading fails, and logs every step (download, close, load, switch) with timings.
+- The switch state lives in `Bot.switching` (`stateMu`), exposed through `SwitchStatus()`. `SetModel` sets a stage (`preparing`, `downloading`, `closing previous model`, `loading`, `restoring previous model`, `saving config`) and a heartbeat goroutine logs `model switch still running` every 20s plus a WARN after 10 minutes, so a C-level hang in `crispasr_session_open` is visible in the logs even though it cannot be interrupted.
+- `/status` and the model menu render `SwitchStatus()`. The menu keeps its keyboard during a switch and is re-edited every `menuRefreshInterval` (10s in `internal/handlers/menu.go`) so progress is visible; the refresher is stopped before the final edit. Do not go back to blanking the keyboard while a switch runs: with a multi-GB download that is indistinguishable from a frozen bot.
+- If loading a model fails, `retryBrokenModel` calls `config.RepairModel` and retries the load once after a re-download. A model file that exists but is truncated otherwise fails on every attempt with a menu that keeps advertising it as `(download)`/ready.
 
 ## Tests
 
@@ -208,9 +213,9 @@ CGO_ENABLED=0 go test ./...
 CGO_ENABLED=0 go test -covermode=atomic -coverprofile=coverage.out ./...
 ```
 
-- `config/`: config precedence (defaults < YAML < env), `Save`/`Load` round trip and permissions, `ResolveModelPath` layouts, and the download pipeline (skip existing files, mmproj sidecars, bad status, incomplete body, idle watchdog).
-- `internal/handlers/`: command and callback routing against a fake Telegram API (`httptest` + `tgbotapi.NewBotAPIWithAPIEndpoint`), model menu labels, `findGGUF`, `downloadedModels`, `HelpText`.
-- `internal/bot/`: authorization, message classification, single-flight `SetModel`, language persistence and `Reload`.
+- `config/`: config precedence (defaults < YAML < env), `Save`/`Load` round trip and permissions, `ResolveModelPath` layouts, `ModelFileExists`, and the download pipeline (skip existing files, progress callback, mmproj sidecars, bad status, incomplete body, idle watchdog, `RepairModel` for truncated files and offline hosts).
+- `internal/handlers/`: command and callback routing against a fake Telegram API (`httptest` + `tgbotapi.NewBotAPIWithAPIEndpoint`), model menu labels and switch-status rendering, the keyboard surviving a switch edit, `findGGUF`, `downloadedModels`, `HelpText`.
+- `internal/bot/`: authorization, message classification, `SetModel` switch state/single-flight/restore/re-download, language persistence and `Reload`. The engine factory is injectable (`Bot.newEngine`) so switches are tested without CGO.
 - `internal/asr/`: backend factory wiring and `AudioToPCM*` temp-file handling via an injected `crispASRLoad`.
 - `cmd/`: `humanSize`, recursive `findGGUF`, variant/backend lookup and `listModels` output.
 
@@ -228,4 +233,4 @@ CGO_ENABLED=0 go test -covermode=atomic -coverprofile=coverage.out ./...
 - Model selection is graphical: `/models`, `/setmodel` (no args) and the "Change model" button in `/status` all send an inline keyboard built in `internal/handlers/menu.go`.
 - Buttons use callback data prefixed with `mdl:` (`mdl:menu`, `mdl:close`, `mdl:set:<variant>`). Inline keyboards are limited to 64 bytes per callback payload, so keep the prefix short.
 - Labels mark the active model with `(active)` and models not stored locally with `(download)`; selecting one triggers the download in `Bot.SetModel`.
-- Callback queries are dispatched in `Bot.Run` (`internal/bot/bot.go`) with the same `USER_ID` authorization as messages, then handled by `Handler.HandleCallback` in a separate goroutine. The callback is answered immediately, then the menu message is edited to "Switching to ..." while `Bot.SetModel` runs, and edited again with the refreshed menu (or the failure) when it returns.
+- Callback queries are dispatched in `Bot.Run` (`internal/bot/bot.go`) with the same `USER_ID` authorization as messages, then handled by `Handler.HandleCallback` in a separate goroutine. The callback is answered immediately, then the menu message is edited to "Switching to ..." **with the keyboard kept**, refreshed with the live switch status while `Bot.SetModel` runs, and edited again with the final menu (or the failure) when it returns. A click that arrives while a switch is running is answered with `Already switching: <status>` and leaves the menu untouched.

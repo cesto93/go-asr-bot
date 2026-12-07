@@ -3,7 +3,6 @@ package bot
 import (
 	"fmt"
 	"log/slog"
-	"os"
 	"sync"
 	"time"
 
@@ -19,6 +18,12 @@ type Bot struct {
 
 	switchMu sync.Mutex
 
+	stateMu   sync.RWMutex
+	switching *switchPhase
+	switchEnd chan struct{}
+
+	newEngine engineFactory
+
 	mu               sync.RWMutex
 	engine           asr.Engine
 	authorizedUserID int64
@@ -28,6 +33,30 @@ type Bot struct {
 	mmprojPath       string
 	backend          string
 }
+
+type engineFactory func(cfg *config.Config, modelPath, mmprojPath, backend string) (asr.Engine, error)
+
+type switchPhase struct {
+	model   string
+	stage   string
+	started time.Time
+	written int64
+	total   int64
+}
+
+var (
+	switchHeartbeatInterval = 20 * time.Second
+	switchLongWarnAfter     = 10 * time.Minute
+)
+
+const (
+	stagePreparing = "preparing"
+	stageDownload  = "downloading"
+	stageClosing   = "closing previous model"
+	stageLoading   = "loading"
+	stageRestoring = "restoring previous model"
+	stageSaving    = "saving config"
+)
 
 func New(cfg *config.Config, modelPath, mmprojPath, modelName, backend string) (*Bot, error) {
 	api, err := tgbotapi.NewBotAPI(cfg.TelegramToken)
@@ -149,7 +178,7 @@ func (b *Bot) authorized(userID int64) bool {
 
 func (b *Bot) SetModel(name string) error {
 	if !b.switchMu.TryLock() {
-		return fmt.Errorf("a model switch is already in progress")
+		return b.switchBusyError()
 	}
 	defer b.switchMu.Unlock()
 
@@ -168,9 +197,13 @@ func (b *Bot) SetModel(name string) error {
 		mmprojPath = config.ResolveModelPath(v, v.MMProjFile)
 	}
 
-	if _, err := os.Stat(modelPath); os.IsNotExist(err) {
+	b.beginSwitch(name, stagePreparing)
+	defer b.endSwitch()
+
+	if !config.ModelFileExists(name) {
 		slog.Info("model missing, downloading", "model", name, "path", modelPath)
-		if dlerr := config.DownloadModel(name); dlerr != nil {
+		b.setStage(stageDownload)
+		if dlerr := config.DownloadModelWithProgress(name, b.setDownloadProgress); dlerr != nil {
 			return fmt.Errorf("model not found and download failed: %w", dlerr)
 		}
 	}
@@ -188,16 +221,22 @@ func (b *Bot) SetModel(name string) error {
 
 	if prevEngine != nil {
 		slog.Info("closing current model", "model", prevName)
+		b.setStage(stageClosing)
 		start := time.Now()
 		prevEngine.Close()
 		slog.Info("closed current model", "model", prevName, "elapsed", time.Since(start).Round(time.Millisecond))
 	}
 
+	b.setStage(stageLoading)
 	slog.Info("loading model", "model", name, "path", modelPath, "backend", v.Backend, "threads", cfg.CrispasrThreads)
 	start := time.Now()
-	engine, err := asr.NewFromConfig(cfg, modelPath, mmprojPath, v.Backend)
+	engine, err := b.makeEngine(cfg, modelPath, mmprojPath, v.Backend)
 	if err != nil {
 		slog.Error("failed to load model", "model", name, "err", err)
+		engine, err = b.retryBrokenModel(cfg, name, modelPath, mmprojPath, v.Backend, err)
+	}
+	if err != nil {
+		b.setStage(stageRestoring)
 		b.restoreModel(cfg, prevName, prevPath, prevMMProj, prevBackend)
 		return fmt.Errorf("create engine: %w", err)
 	}
@@ -213,6 +252,7 @@ func (b *Bot) SetModel(name string) error {
 	b.handlers.SetASR(engine)
 	b.mu.Unlock()
 
+	b.setStage(stageSaving)
 	cfg.DefaultModel = name
 	if err := config.Save(cfg); err != nil {
 		slog.Error("failed to persist model, active but not saved as default", "model", name, "err", err)
@@ -222,13 +262,47 @@ func (b *Bot) SetModel(name string) error {
 	return nil
 }
 
+// retryBrokenModel handles the case where a model file exists but cannot be
+// loaded because it is truncated or was replaced on the host. When the local
+// files do not match the published size they are downloaded again and the load
+// is retried once.
+func (b *Bot) retryBrokenModel(cfg *config.Config, name, modelPath, mmprojPath, backend string, cause error) (asr.Engine, error) {
+	b.setStage(stageDownload)
+
+	repaired, rerr := config.RepairModel(name, b.setDownloadProgress)
+	if rerr != nil {
+		slog.Error("failed to re-download model", "model", name, "err", rerr)
+		return nil, cause
+	}
+	if !repaired {
+		return nil, cause
+	}
+
+	slog.Info("retrying model load after re-download", "model", name)
+	b.setStage(stageLoading)
+
+	engine, err := b.makeEngine(cfg, modelPath, mmprojPath, backend)
+	if err != nil {
+		slog.Error("failed to load model after re-download", "model", name, "err", err)
+		return nil, err
+	}
+	return engine, nil
+}
+
+func (b *Bot) makeEngine(cfg *config.Config, modelPath, mmprojPath, backend string) (asr.Engine, error) {
+	if b.newEngine != nil {
+		return b.newEngine(cfg, modelPath, mmprojPath, backend)
+	}
+	return asr.NewFromConfig(cfg, modelPath, mmprojPath, backend)
+}
+
 func (b *Bot) restoreModel(cfg *config.Config, name, modelPath, mmprojPath, backend string) {
 	if name == "" || modelPath == "" {
 		return
 	}
 
 	slog.Info("restoring previous model", "model", name)
-	engine, err := asr.NewFromConfig(cfg, modelPath, mmprojPath, backend)
+	engine, err := b.makeEngine(cfg, modelPath, mmprojPath, backend)
 	if err != nil {
 		slog.Error("failed to restore previous model", "model", name, "err", err)
 		return
@@ -240,6 +314,109 @@ func (b *Bot) restoreModel(cfg *config.Config, name, modelPath, mmprojPath, back
 	b.mu.Unlock()
 
 	slog.Info("previous model restored", "model", name)
+}
+
+func (b *Bot) beginSwitch(model, stage string) {
+	b.stateMu.Lock()
+	b.switching = &switchPhase{model: model, stage: stage, started: time.Now()}
+	b.switchEnd = make(chan struct{})
+	end := b.switchEnd
+	b.stateMu.Unlock()
+
+	go b.watchSwitch(model, end)
+}
+
+func (b *Bot) endSwitch() {
+	b.stateMu.Lock()
+	if b.switchEnd != nil {
+		close(b.switchEnd)
+		b.switchEnd = nil
+	}
+	b.switching = nil
+	b.stateMu.Unlock()
+}
+
+func (b *Bot) setStage(stage string) {
+	b.stateMu.Lock()
+	if b.switching != nil {
+		b.switching.stage = stage
+		b.switching.written = 0
+		b.switching.total = 0
+	}
+	b.stateMu.Unlock()
+}
+
+func (b *Bot) setDownloadProgress(written, total int64) {
+	b.stateMu.Lock()
+	if b.switching != nil {
+		b.switching.written = written
+		b.switching.total = total
+	}
+	b.stateMu.Unlock()
+}
+
+func (b *Bot) watchSwitch(model string, end <-chan struct{}) {
+	ticker := time.NewTicker(switchHeartbeatInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-end:
+			return
+		case <-ticker.C:
+			status, elapsed := b.switchSnapshot()
+			if status == "" {
+				return
+			}
+			if elapsed >= switchLongWarnAfter {
+				slog.Warn("model switch is taking much longer than expected", "model", model, "status", status, "elapsed", elapsed)
+				continue
+			}
+			slog.Info("model switch still running", "model", model, "status", status, "elapsed", elapsed)
+		}
+	}
+}
+
+func (b *Bot) switchSnapshot() (string, time.Duration) {
+	b.stateMu.RLock()
+	defer b.stateMu.RUnlock()
+
+	if b.switching == nil {
+		return "", 0
+	}
+
+	return formatSwitch(b.switching), time.Since(b.switching.started).Round(time.Second)
+}
+
+// SwitchStatus returns a human readable description of a running model switch,
+// or an empty string when no switch is in progress.
+func (b *Bot) SwitchStatus() string {
+	status, _ := b.switchSnapshot()
+	return status
+}
+
+func (b *Bot) switchBusyError() error {
+	b.stateMu.RLock()
+	defer b.stateMu.RUnlock()
+
+	if b.switching == nil {
+		return fmt.Errorf("a model switch is already in progress")
+	}
+
+	return fmt.Errorf("a model switch is already in progress: %s", formatSwitch(b.switching))
+}
+
+func formatSwitch(p *switchPhase) string {
+	status := fmt.Sprintf("%s (%s, %s)", p.model, p.stage, time.Since(p.started).Round(time.Second))
+
+	switch {
+	case p.stage != stageDownload || p.written == 0:
+		return status
+	case p.total > 0:
+		return fmt.Sprintf("%s, %d%% of %d MiB", status, p.written*100/p.total, p.total/(1<<20))
+	default:
+		return fmt.Sprintf("%s, %d MiB", status, p.written/(1<<20))
+	}
 }
 
 func (b *Bot) registerCommands() error {

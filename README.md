@@ -55,6 +55,11 @@ Model paths are inferred from the variant name. `Language` and `UserID` hot-relo
 | `/setmodel [name]` | Set ASR model by name (downloads if needed); without a name opens the model menu |
 | `/setlang <code>` | Set language (ISO 639-1, empty to clear) |
 
+A model switch runs in the background of the update loop while the menu keeps its
+buttons: the menu and `/status` show which model is being switched to, the stage
+(downloading, loading, ...) and how long it has been running. A model whose file
+is truncated is downloaded again automatically before the load is retried.
+
 ## Available models
 
 ```bash
@@ -77,6 +82,11 @@ docker compose up -d
 ```
 
 Requires a `.env` file with `TELEGRAM_BOT_TOKEN`.
+
+The compose file leaves `ASR_DEFAULT_MODEL` and `ASR_LANGUAGE` unset, so the model
+and language picked from Telegram (`/setmodel`, `/setlang`) are written to
+`config.yaml` and survive a restart. Set those variables only to force a value
+that must override the saved one.
 
 Config and models are kept in the named volumes `asr-data` (`/opt/go-asr-bot`) and `asr-models` (`/opt/go-asr-bot/models`). The repository is not bind-mounted into the container, so deleting or moving the project directory cannot break a running container. If you change the compose file or move the project, recreate the container with `docker compose up -d --force-recreate`.
 
