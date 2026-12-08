@@ -534,13 +534,31 @@ func messageType(msg *tgbotapi.Message) string {
 func (b *Bot) handleCallback(cq *tgbotapi.CallbackQuery) {
 	defer func() {
 		if r := recover(); r != nil {
-			slog.Error("panic handling callback", "data", cq.Data, "panic", r)
-			b.api.Request(tgbotapi.NewCallback(cq.ID, "Error: internal error, please retry"))
+			data := ""
+			id := ""
+			if cq != nil {
+				data = cq.Data
+				id = cq.ID
+			}
+			slog.Error("panic handling callback", "data", data, "panic", r)
+			if b.api != nil && id != "" {
+				b.api.Request(tgbotapi.NewCallback(id, "Error: internal error, please retry"))
+			}
 		}
 	}()
+	if cq == nil || cq.From == nil {
+		slog.Error("callback with missing sender")
+		return
+	}
 	if !b.authorized(cq.From.ID) {
 		b.api.Request(tgbotapi.NewCallback(cq.ID, "Not authorized"))
 		return
+	}
+
+	// Telegram-visible receipt: without container logs this is the only
+	// proof the callback handler ran. Remove once delivery is confirmed.
+	if cq.Message != nil && b.api != nil {
+		b.api.Send(tgbotapi.NewMessage(cq.Message.Chat.ID, "got callback: "+cq.Data))
 	}
 
 	slog.Info("callback received", "user", cq.From.UserName, "data", cq.Data)
@@ -580,6 +598,7 @@ func (b *Bot) Run() error {
 
 	u := tgbotapi.NewUpdate(0)
 	u.Timeout = 60
+	u.AllowedUpdates = []string{"message", "edited_message", "callback_query"}
 
 	updates := b.api.GetUpdatesChan(u)
 
