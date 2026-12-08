@@ -8,6 +8,7 @@ import (
 
 	"github.com/cesto93/go-asr-bot/config"
 	"github.com/cesto93/go-asr-bot/internal/bot"
+	"github.com/cesto93/go-asr-bot/internal/version"
 	"github.com/spf13/cobra"
 )
 
@@ -84,7 +85,7 @@ var rootCmd = &cobra.Command{
 			os.Exit(0)
 		}()
 
-		slog.Info("bot started")
+		slog.Info("bot started", "version", version.String())
 		if err := b.Run(); err != nil {
 			slog.Error("bot error", "err", err)
 			os.Exit(1)

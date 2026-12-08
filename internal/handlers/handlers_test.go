@@ -216,6 +216,9 @@ func TestHandleStatusMentionsUnavailableASR(t *testing.T) {
 	}
 
 	text := ft.lastCall(t, "sendMessage").params.Get("text")
+	if !strings.Contains(text, "Version: ") {
+		t.Fatalf("status does not report the version: %q", text)
+	}
 	if !strings.Contains(text, "ASR: unavailable") {
 		t.Fatalf("status does not report unavailable ASR: %q", text)
 	}

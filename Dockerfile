@@ -48,6 +48,7 @@ FROM golang:1.26 AS build
 WORKDIR /src
 
 ARG TARGETARCH
+ARG VERSION=dev
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libogg0 \
@@ -72,7 +73,9 @@ COPY --from=ggml-build /ggml/ /ggml/
 # Run from internal/asr/ so ../../ relative paths resolve to repo root.
 RUN cd internal/asr && TARGETARCH=$TARGETARCH GGML_PREBUILT_DIR=/ggml sh ../../scripts/build-crispasr.sh
 
-RUN CGO_ENABLED=1 go build -a -ldflags="-s -w" -o /go-asr-bot .
+RUN CGO_ENABLED=1 go build -a \
+    -ldflags="-s -w -X github.com/cesto93/go-asr-bot/internal/version.Version=${VERSION}" \
+    -o /go-asr-bot .
 
 # Stage 4: Runtime image
 FROM debian:trixie-slim

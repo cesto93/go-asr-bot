@@ -11,6 +11,7 @@ import (
 
 	"github.com/cesto93/go-asr-bot/config"
 	"github.com/cesto93/go-asr-bot/internal/asr"
+	"github.com/cesto93/go-asr-bot/internal/version"
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 )
 
@@ -105,10 +106,11 @@ func (h *Handler) handleStatus(msg *tgbotapi.Message) error {
 	model := h.server.CurrentModel()
 	lang := h.server.CurrentLanguage()
 
-	text := fmt.Sprintf("Model: %s\nLanguage: %s", model, lang)
 	if lang == "" {
-		text = fmt.Sprintf("Model: %s\nLanguage: (not set)", model)
+		lang = "(not set)"
 	}
+
+	text := fmt.Sprintf("Version: %s\nModel: %s\nLanguage: %s", version.String(), model, lang)
 	if h.engine() == nil {
 		text += "\nASR: unavailable"
 	}

@@ -37,7 +37,7 @@ Model paths are always inferred from the selected model variant (via `--model` f
 | ------- | ----------- |
 | `/start` | Start the bot |
 | `/help` | Show available commands |
-| `/status` | Show current model, language, and downloaded models (with "Change model" button) |
+| `/status` | Show bot version, current model, language, and downloaded models (with "Change model" button) |
 | `/models` | Choose ASR model from an inline keyboard |
 | `/setlang <code>` | Set language (ISO 639-1, empty to clear) |
 
@@ -111,6 +111,8 @@ Each platform runs on a native runner (`ubuntu-latest` for amd64, `ubuntu-24.04-
 ### Release images
 
 `.github/workflows/release.yml` publishes versioned images when a GitHub release is published (also runnable via `workflow_dispatch` with a `tag` input). The image is tagged with the release tag minus the leading `v` (e.g. release `v1.2.3` → `ghcr.io/<owner>/<repo>:1.2.3`) plus the release commit SHA; `latest` is only moved for non-prerelease releases. Per-arch staging tags are `<arch>-<version>` and are merged into a multi-arch manifest.
+
+The same tag is compiled into the binary with `-X github.com/cesto93/go-asr-bot/internal/version.Version` (build-arg `VERSION`, default `dev`), so `/status` and the startup log report it. `release.yml` passes `needs.meta.outputs.tag`; `make docker-build` derives it from `git describe --tags --always --dirty`. The Docker context excludes `.git`, so the version cannot be resolved inside the image — it must arrive as a build-arg.
 
 ### ARM64
 

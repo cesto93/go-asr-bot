@@ -71,6 +71,7 @@ jobs:
           platforms: ${{ matrix.platform }}
           build-args: |
             TARGETARCH=${{ matrix.arch }}
+            VERSION=${{ needs.meta.outputs.tag }}
           push: true
           tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ matrix.arch }}-${{ needs.meta.outputs.tag }}
           cache-from: type=gha,scope=${{ matrix.arch }}
