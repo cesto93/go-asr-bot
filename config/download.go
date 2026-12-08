@@ -51,12 +51,23 @@ func DownloadModelWithProgress(variant string, progress DownloadProgress) error 
 	return downloadModelTo(variant, ModelsDir(), progress)
 }
 
+// DownloadModelWithProgressCtx is DownloadModelWithProgress with a caller
+// deadline: the request is cancelled when ctx expires, so a model switch
+// with an overall timeout cannot hang forever on a stalled host.
+func DownloadModelWithProgressCtx(ctx context.Context, variant string, progress DownloadProgress) error {
+	return downloadModelToCtx(ctx, variant, ModelsDir(), progress)
+}
+
 // DownloadModelTo downloads the variant into destDir.
 func DownloadModelTo(variant, destDir string) error {
 	return downloadModelTo(variant, destDir, nil)
 }
 
 func downloadModelTo(variant, destDir string, progress DownloadProgress) error {
+	return downloadModelToCtx(context.Background(), variant, destDir, progress)
+}
+
+func downloadModelToCtx(ctx context.Context, variant, destDir string, progress DownloadProgress) error {
 	v, ok := ModelVariants[variant]
 	if !ok {
 		return fmt.Errorf("unknown model variant %q", variant)
@@ -82,7 +93,7 @@ func downloadModelTo(variant, destDir string, progress DownloadProgress) error {
 		if _, err := os.Stat(destPath); err == nil {
 			continue
 		}
-		if err := downloadFileWithProgress(f.url, destPath, progress); err != nil {
+		if err := downloadFileWithProgressCtx(ctx, f.url, destPath, progress); err != nil {
 			return fmt.Errorf("downloading %s: %w", f.name, err)
 		}
 	}
@@ -123,7 +134,14 @@ func (d *downloadReader) Read(p []byte) (int, error) {
 }
 
 func downloadFileWithProgress(url, dest string, progress DownloadProgress) error {
-	ctx, cancel := context.WithCancel(context.Background())
+	return downloadFileWithProgressCtx(context.Background(), url, dest, progress)
+}
+
+func downloadFileWithProgressCtx(parent context.Context, url, dest string, progress DownloadProgress) error {
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -177,6 +195,9 @@ func downloadFileWithProgress(url, dest string, progress DownloadProgress) error
 	}
 	if err != nil {
 		os.Remove(tmp)
+		if parent.Err() != nil {
+			return fmt.Errorf("download cancelled: %w", err)
+		}
 		if ctx.Err() != nil {
 			return fmt.Errorf("stalled for more than %s: %w", downloadIdleTimeout, err)
 		}
@@ -235,6 +256,11 @@ func remoteFileSize(url string) (int64, error) {
 // up again by downloadModelTo because it already exists, so the model fails to
 // load on every attempt. RepairModel is the escape hatch for that case.
 func RepairModel(variant string, progress DownloadProgress) (bool, error) {
+	return RepairModelCtx(context.Background(), variant, progress)
+}
+
+// RepairModelCtx is RepairModel with a caller deadline for the re-download.
+func RepairModelCtx(ctx context.Context, variant string, progress DownloadProgress) (bool, error) {
 	v, ok := ModelVariants[variant]
 	if !ok {
 		return false, fmt.Errorf("unknown model variant %q", variant)
@@ -256,7 +282,7 @@ func RepairModel(variant string, progress DownloadProgress) (bool, error) {
 		if err := os.RemoveAll(filepath.Join(ModelsDir(), v.ModelFile)); err != nil {
 			return false, fmt.Errorf("remove broken model %s: %w", variant, err)
 		}
-		return true, DownloadModelWithProgress(variant, progress)
+		return true, DownloadModelWithProgressCtx(ctx, variant, progress)
 	}
 
 	return false, nil

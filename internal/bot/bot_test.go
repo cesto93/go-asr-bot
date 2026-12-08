@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cesto93/go-asr-bot/config"
 	"github.com/cesto93/go-asr-bot/internal/asr"
@@ -297,6 +298,51 @@ func TestSetModelRestoresPreviousOnLoadFailure(t *testing.T) {
 	}
 	if !b.hasEngine() {
 		t.Fatal("previous engine was not restored")
+	}
+}
+
+func TestLoadWithTimeoutFreesSwitch(t *testing.T) {
+	old := switchLoadTimeout
+	switchLoadTimeout = 50 * time.Millisecond
+	defer func() { switchLoadTimeout = old }()
+
+	t.Setenv("MODELS_DIR", t.TempDir())
+	t.Setenv("CONFIG_PATH", filepath.Join(t.TempDir(), "config.yaml"))
+
+	const hung, ok = "test-timeout-hung", "test-timeout-ok"
+	hungVariant := registerVariant(t, hung, "hung")
+	okVariant := registerVariant(t, ok, "ok")
+	hungPath := writeModelFile(t, hungVariant, "hung")
+	writeModelFile(t, okVariant, "ok")
+
+	release := make(chan struct{})
+	late := &stubEngine{}
+	b := &Bot{cfg: &config.Config{}}
+	b.handlers = handlers.New(nil, nil, b)
+	b.newEngine = func(_ *config.Config, modelPath, _, _ string) (asr.Engine, error) {
+		if modelPath == hungPath {
+			<-release
+			return late, nil
+		}
+		return &stubEngine{}, nil
+	}
+
+	err := b.SetModel(hung)
+	if err == nil || !strings.Contains(err.Error(), "timed out") {
+		t.Fatalf("SetModel hung = %v, want a timeout error", err)
+	}
+	if status := b.SwitchStatus(); status != "" {
+		t.Fatalf("SwitchStatus after timeout = %q, want empty", status)
+	}
+
+	close(release)
+
+	// A hung load must not block later model choices.
+	if err := b.SetModel(ok); err != nil {
+		t.Fatalf("SetModel after timeout: %v", err)
+	}
+	if got := b.CurrentModel(); got != ok {
+		t.Fatalf("CurrentModel() = %q, want %q", got, ok)
 	}
 }
 

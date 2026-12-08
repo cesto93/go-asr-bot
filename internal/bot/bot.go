@@ -1,8 +1,10 @@
 package bot
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"sync"
 	"time"
 
@@ -47,6 +49,13 @@ type switchPhase struct {
 var (
 	switchHeartbeatInterval = 20 * time.Second
 	switchLongWarnAfter     = 10 * time.Minute
+	// Generous deadlines so a hung download or C load cannot hold switchMu
+	// forever and block every later model click behind "Already switching".
+	switchDownloadTimeout = 20 * time.Minute
+	switchLoadTimeout     = 90 * time.Second
+	switchCloseTimeout    = 30 * time.Second
+	// Must exceed the 60s long-poll timeout in Run.
+	telegramClientTimeout = 90 * time.Second
 )
 
 const (
@@ -64,6 +73,7 @@ func New(cfg *config.Config, modelPath, mmprojPath, modelName, backend string) (
 		return nil, err
 	}
 
+	api.Client = &http.Client{Timeout: telegramClientTimeout}
 	api.Debug = cfg.Debug()
 	slog.Info("authorized on account", "bot", api.Self.UserName)
 
@@ -99,6 +109,7 @@ func NewWithoutASR(cfg *config.Config) (*Bot, error) {
 		return nil, err
 	}
 
+	api.Client = &http.Client{Timeout: telegramClientTimeout}
 	api.Debug = cfg.Debug()
 	slog.Info("authorized on account", "bot", api.Self.UserName)
 
@@ -200,11 +211,27 @@ func (b *Bot) SetModel(name string) error {
 	b.beginSwitch(name, stagePreparing)
 	defer b.endSwitch()
 
+	ctx, cancel := context.WithTimeout(context.Background(), switchDownloadTimeout)
+	defer cancel()
+
+	var preRepaired bool
 	if !config.ModelFileExists(name) {
 		slog.Info("model missing, downloading", "model", name, "path", modelPath)
 		b.setStage(stageDownload)
-		if dlerr := config.DownloadModelWithProgress(name, b.setDownloadProgress); dlerr != nil {
+		if dlerr := config.DownloadModelWithProgressCtx(ctx, name, b.setDownloadProgress); dlerr != nil {
 			return fmt.Errorf("model not found and download failed: %w", dlerr)
+		}
+	} else {
+		// Validate truncated files before loading: a corrupt GGUF can hang
+		// crispasr_session_open instead of returning an error, which would
+		// hold switchMu forever. RepairModel HEADs the host and re-downloads
+		// on size mismatch; offline it keeps the local file and load proceeds.
+		b.setStage(stagePreparing)
+		if repaired, rerr := config.RepairModelCtx(ctx, name, b.setDownloadProgress); rerr != nil {
+			slog.Warn("pre-load repair failed, continuing to load", "model", name, "err", rerr)
+		} else if repaired {
+			preRepaired = true
+			slog.Info("pre-load repair re-downloaded model", "model", name)
 		}
 	}
 
@@ -223,17 +250,17 @@ func (b *Bot) SetModel(name string) error {
 		slog.Info("closing current model", "model", prevName)
 		b.setStage(stageClosing)
 		start := time.Now()
-		prevEngine.Close()
+		closeWithTimeout(prevEngine, prevName)
 		slog.Info("closed current model", "model", prevName, "elapsed", time.Since(start).Round(time.Millisecond))
 	}
 
 	b.setStage(stageLoading)
 	slog.Info("loading model", "model", name, "path", modelPath, "backend", v.Backend, "threads", cfg.CrispasrThreads)
 	start := time.Now()
-	engine, err := b.makeEngine(cfg, modelPath, mmprojPath, v.Backend)
+	engine, err := b.loadWithTimeout(ctx, cfg, modelPath, mmprojPath, v.Backend)
 	if err != nil {
 		slog.Error("failed to load model", "model", name, "err", err)
-		engine, err = b.retryBrokenModel(cfg, name, modelPath, mmprojPath, v.Backend, err)
+		engine, err = b.retryBrokenModel(ctx, cfg, name, modelPath, mmprojPath, v.Backend, err, preRepaired)
 	}
 	if err != nil {
 		b.setStage(stageRestoring)
@@ -265,28 +292,35 @@ func (b *Bot) SetModel(name string) error {
 // retryBrokenModel handles the case where a model file exists but cannot be
 // loaded because it is truncated or was replaced on the host. When the local
 // files do not match the published size they are downloaded again and the load
-// is retried once.
-func (b *Bot) retryBrokenModel(cfg *config.Config, name, modelPath, mmprojPath, backend string, cause error) (asr.Engine, error) {
+// is retried once. preRepaired records that the pre-load repair in SetModel
+// already re-downloaded the file, so a second load is due even though this
+// repair finds nothing left to do.
+func (b *Bot) retryBrokenModel(ctx context.Context, cfg *config.Config, name, modelPath, mmprojPath, backend string, cause error, preRepaired bool) (asr.Engine, error) {
 	b.setStage(stageDownload)
 
-	repaired, rerr := config.RepairModel(name, b.setDownloadProgress)
+	repaired, rerr := config.RepairModelCtx(ctx, name, b.setDownloadProgress)
 	if rerr != nil {
 		slog.Error("failed to re-download model", "model", name, "err", rerr)
 		return nil, cause
 	}
-	if !repaired {
+	if !repaired && !preRepaired {
 		return nil, cause
 	}
 
 	slog.Info("retrying model load after re-download", "model", name)
 	b.setStage(stageLoading)
 
-	engine, err := b.makeEngine(cfg, modelPath, mmprojPath, backend)
+	engine, err := b.loadWithTimeout(ctx, cfg, modelPath, mmprojPath, backend)
 	if err != nil {
 		slog.Error("failed to load model after re-download", "model", name, "err", err)
 		return nil, err
 	}
 	return engine, nil
+}
+
+type loadResult struct {
+	eng asr.Engine
+	err error
 }
 
 func (b *Bot) makeEngine(cfg *config.Config, modelPath, mmprojPath, backend string) (asr.Engine, error) {
@@ -296,13 +330,73 @@ func (b *Bot) makeEngine(cfg *config.Config, modelPath, mmprojPath, backend stri
 	return asr.NewFromConfig(cfg, modelPath, mmprojPath, backend)
 }
 
+// loadWithTimeout bounds a C load that cannot be cancelled: if the load does
+// not return in time the switch fails and switchMu is freed so the user can
+// pick another model. The abandoned goroutine is cleaned up best-effort and
+// its late engine closed so a hung open does not leak a session.
+func (b *Bot) loadWithTimeout(parent context.Context, cfg *config.Config, modelPath, mmprojPath, backend string) (asr.Engine, error) {
+	ch := make(chan loadResult, 1)
+	go func() {
+		eng, err := b.makeEngine(cfg, modelPath, mmprojPath, backend)
+		ch <- loadResult{eng, err}
+	}()
+
+	if switchLoadTimeout <= 0 {
+		r := <-ch
+		return r.eng, r.err
+	}
+
+	timer := time.NewTimer(switchLoadTimeout)
+	defer timer.Stop()
+	select {
+	case r := <-ch:
+		return r.eng, r.err
+	case <-parent.Done():
+		go abandonLoad(ch, modelPath)
+		return nil, fmt.Errorf("model load cancelled: %w", parent.Err())
+	case <-timer.C:
+		slog.Error("model load timed out, abandoning hung load", "model", modelPath, "timeout", switchLoadTimeout.String())
+		go abandonLoad(ch, modelPath)
+		return nil, fmt.Errorf("model load timed out after %s (restart the container if it keeps happening)", switchLoadTimeout.String())
+	}
+}
+
+func abandonLoad(ch <-chan loadResult, modelPath string) {
+	select {
+	case r := <-ch:
+		if r.eng != nil {
+			slog.Warn("late engine returned after timeout, closing it", "model", modelPath)
+			r.eng.Close()
+		}
+	case <-time.After(switchLoadTimeout):
+		slog.Error("abandoned model load never returned, restart recommended", "model", modelPath)
+	}
+}
+
+func closeWithTimeout(e asr.Engine, name string) {
+	if switchCloseTimeout <= 0 {
+		e.Close()
+		return
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		e.Close()
+	}()
+	select {
+	case <-done:
+	case <-time.After(switchCloseTimeout):
+		slog.Warn("closing previous model timed out, continuing with switch", "model", name, "timeout", switchCloseTimeout.String())
+	}
+}
+
 func (b *Bot) restoreModel(cfg *config.Config, name, modelPath, mmprojPath, backend string) {
 	if name == "" || modelPath == "" {
 		return
 	}
 
 	slog.Info("restoring previous model", "model", name)
-	engine, err := b.makeEngine(cfg, modelPath, mmprojPath, backend)
+	engine, err := b.loadWithTimeout(context.Background(), cfg, modelPath, mmprojPath, backend)
 	if err != nil {
 		slog.Error("failed to restore previous model", "model", name, "err", err)
 		return
@@ -438,6 +532,12 @@ func messageType(msg *tgbotapi.Message) string {
 }
 
 func (b *Bot) handleCallback(cq *tgbotapi.CallbackQuery) {
+	defer func() {
+		if r := recover(); r != nil {
+			slog.Error("panic handling callback", "data", cq.Data, "panic", r)
+			b.api.Request(tgbotapi.NewCallback(cq.ID, "Error: internal error, please retry"))
+		}
+	}()
 	if !b.authorized(cq.From.ID) {
 		b.api.Request(tgbotapi.NewCallback(cq.ID, "Not authorized"))
 		return
@@ -452,6 +552,12 @@ func (b *Bot) handleCallback(cq *tgbotapi.CallbackQuery) {
 }
 
 func (b *Bot) handleMessage(msg *tgbotapi.Message) {
+	defer func() {
+		if r := recover(); r != nil {
+			slog.Error("panic handling message", "chat", msg.Chat.ID, "panic", r)
+			b.api.Send(tgbotapi.NewMessage(msg.Chat.ID, "Error: internal error, please retry"))
+		}
+	}()
 	if !b.authorized(msg.From.ID) {
 		return
 	}

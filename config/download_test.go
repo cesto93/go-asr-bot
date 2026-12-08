@@ -1,6 +1,7 @@
 package config
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -68,6 +69,19 @@ func TestDownloadFileAbortsWhenStalled(t *testing.T) {
 	}
 	if _, statErr := os.Stat(dest + ".part"); !os.IsNotExist(statErr) {
 		t.Fatalf("partial file was not removed: %v", statErr)
+	}
+}
+
+func TestDownloadModelWithCancelledContext(t *testing.T) {
+	const variant = "test-cancel"
+	ModelVariants[variant] = ModelVariant{ModelFile: "cancel.gguf", BaseURL: "http://127.0.0.1:1"}
+	defer delete(ModelVariants, variant)
+	t.Setenv("MODELS_DIR", t.TempDir())
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := DownloadModelWithProgressCtx(ctx, variant, nil); err == nil {
+		t.Fatal("expected cancelled download to fail")
 	}
 }
 

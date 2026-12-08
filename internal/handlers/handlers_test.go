@@ -552,6 +552,52 @@ func TestHandleCallbackKeepsMenuOnConcurrentSwitch(t *testing.T) {
 	}
 }
 
+func TestHandleCallbackSendsNewMenuWhenEditFails(t *testing.T) {
+	t.Setenv("MODELS_DIR", t.TempDir())
+	srv := &recordingServer{model: "cohere-transcribe-f16"}
+
+	f := &fakeTelegram{}
+	telegramSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		method := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
+		f.mu.Lock()
+		f.calls = append(f.calls, recordedCall{method: method, params: r.PostForm})
+		f.mu.Unlock()
+
+		w.Header().Set("Content-Type", "application/json")
+		switch method {
+		case "getMe":
+			io.WriteString(w, `{"ok":true,"result":{"id":1,"is_bot":true,"first_name":"test","username":"testbot"}}`)
+		case "editMessageText":
+			io.WriteString(w, `{"ok":false,"description":"Bad Request: message to edit not found"}`)
+		default:
+			io.WriteString(w, `{"ok":true,"result":{"message_id":1,"chat":{"id":42,"type":"private"},"date":0,"text":"ok"}}`)
+		}
+	}))
+	defer telegramSrv.Close()
+
+	bot, err := tgbotapi.NewBotAPIWithAPIEndpoint("TOKEN", telegramSrv.URL+"/bot%s/%s")
+	if err != nil {
+		t.Fatalf("create fake bot: %v", err)
+	}
+	f.bot = bot
+	h := &Handler{bot: bot, server: srv}
+
+	if err := h.HandleCallback(callbackQuery(callbackModelSelect + "parakeet-tdt-0.6b-v3-q5_0")); err != nil {
+		t.Fatalf("HandleCallback: %v", err)
+	}
+	sends := f.texts("sendMessage")
+	if len(sends) == 0 {
+		t.Fatal("no fallback message was sent after edit failure")
+	}
+	if !strings.Contains(sends[len(sends)-1], "Select an ASR model") {
+		t.Fatalf("fallback message = %q, want menu text", sends[len(sends)-1])
+	}
+}
+
 func TestHandleCallbackUnknownModel(t *testing.T) {
 	h, ft := newTestHandler(t, &recordingServer{model: "cohere-transcribe-f16"})
 

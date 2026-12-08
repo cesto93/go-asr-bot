@@ -21,6 +21,12 @@ const (
 // running. Long enough to stay clear of Telegram edit rate limits.
 var menuRefreshInterval = 10 * time.Second
 
+// menuStopTimeout bounds how long the select handler waits for the refresher
+// to exit after SetModel returns. It sits above the Telegram client timeout
+// (90s) so a healthy in-flight edit finishes before the final edit, while a
+// truly stuck refresher cannot hold the callback goroutine forever.
+var menuStopTimeout = 100 * time.Second
+
 func (h *Handler) HandleCallback(cq *tgbotapi.CallbackQuery) error {
 	switch {
 	case cq.Data == callbackModelMenu:
@@ -99,12 +105,12 @@ func (h *Handler) handleModelSelectCallback(cq *tgbotapi.CallbackQuery) error {
 		}
 		if cq.Message != nil {
 			text := fmt.Sprintf("Failed to switch to %s: %v\n\n%s", name, err, h.modelMenuText())
-			return h.editMenuWithText(cq, text)
+			return h.editMenuWithFallback(cq, text)
 		}
 		return nil
 	}
 
-	return h.editMenu(cq)
+	return h.editMenuWithFallback(cq, h.modelMenuText())
 }
 
 // refreshMenu keeps the model menu up to date while a switch runs, so the
@@ -138,7 +144,11 @@ func (h *Handler) refreshMenu(cq *tgbotapi.CallbackQuery) func() {
 
 	return func() {
 		close(done)
-		<-stopped
+		select {
+		case <-stopped:
+		case <-time.After(menuStopTimeout):
+			slog.Warn("model menu refresher did not exit promptly, continuing")
+		}
 	}
 }
 
@@ -154,6 +164,42 @@ func (h *Handler) editMenuWithText(cq *tgbotapi.CallbackQuery, text string) erro
 	kb := h.modelKeyboard()
 	edit.ReplyMarkup = &kb
 	_, err := h.bot.Send(edit)
+	if isNotModified(err) {
+		return nil
+	}
+	return err
+}
+
+// editMenuWithFallback retries once and, if the original message can no
+// longer be edited (deleted, expired, or rate-limited), sends a fresh menu
+// message so the user always ends up with a working keyboard instead of an
+// orphaned "Switching..." message.
+func (h *Handler) editMenuWithFallback(cq *tgbotapi.CallbackQuery, text string) error {
+	if cq.Message == nil {
+		return nil
+	}
+	if err := h.editMenuWithText(cq, text); err == nil {
+		return nil
+	} else {
+		slog.Error("failed to edit model menu, retrying once", "err", err)
+		time.Sleep(time.Second)
+		if err := h.editMenuWithText(cq, text); err == nil {
+			return nil
+		} else {
+			slog.Error("failed to edit model menu, sending new menu message", "err", err)
+			return h.sendMenuWithText(cq.Message.Chat.ID, text)
+		}
+	}
+}
+
+func isNotModified(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "not modified")
+}
+
+func (h *Handler) sendMenuWithText(chatID int64, text string) error {
+	msg := tgbotapi.NewMessage(chatID, text)
+	msg.ReplyMarkup = h.modelKeyboard()
+	_, err := h.bot.Send(msg)
 	return err
 }
 
