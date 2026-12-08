@@ -35,7 +35,6 @@ var BotCommands = []tgbotapi.BotCommand{
 	{Command: "help", Description: "Show available commands"},
 	{Command: "status", Description: "Show current model, language, and downloaded models"},
 	{Command: "models", Description: "Choose ASR model from a menu"},
-	{Command: "setmodel", Description: "Set ASR model by name (downloads if needed)"},
 	{Command: "setlang", Description: "Set language (ISO 639-1, empty to clear)"},
 }
 
@@ -44,9 +43,7 @@ func HelpText() string {
 	b.WriteString("Available commands:\n")
 	for _, cmd := range BotCommands {
 		desc := cmd.Description
-		if cmd.Command == "setmodel" {
-			desc = "<name> - " + desc
-		} else if cmd.Command == "setlang" {
+		if cmd.Command == "setlang" {
 			desc = "<code> - " + desc
 		}
 		b.WriteString("/" + cmd.Command + " - " + desc + "\n")
@@ -97,8 +94,6 @@ func (h *Handler) handleCommand(msg *tgbotapi.Message) error {
 		return h.handleStatus(msg)
 	case "models":
 		return h.showModelMenu(msg.Chat.ID)
-	case "setmodel":
-		return h.handleSetModel(msg)
 	case "setlang":
 		return h.handleSetLang(msg)
 	default:
@@ -160,25 +155,6 @@ func downloadedModels() []string {
 
 	sort.Strings(models)
 	return models
-}
-
-func (h *Handler) handleSetModel(msg *tgbotapi.Message) error {
-	args := strings.Fields(msg.CommandArguments())
-	if len(args) == 0 {
-		return h.showModelMenu(msg.Chat.ID)
-	}
-
-	name := args[0]
-	if _, ok := config.ModelVariants[name]; !ok {
-		return h.sendText(msg.Chat.ID, "Unknown model. Use /models to pick one from the menu.")
-	}
-
-	if err := h.server.SetModel(name); err != nil {
-		slog.Error("failed to change model", "err", err)
-		return h.sendText(msg.Chat.ID, fmt.Sprintf("Failed to change model: %v", err))
-	}
-
-	return h.sendText(msg.Chat.ID, fmt.Sprintf("Model set to %s", name))
 }
 
 func (h *Handler) handleSetLang(msg *tgbotapi.Message) error {

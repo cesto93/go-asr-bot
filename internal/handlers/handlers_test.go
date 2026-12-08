@@ -191,7 +191,6 @@ func TestHandleMessageCommands(t *testing.T) {
 		{"status", "/status", "Model: cohere-transcribe-f16"},
 		{"models", "/models", "Select an ASR model"},
 		{"unknown", "/nope", "Unknown command."},
-		{"setmodel unknown", "/setmodel nope", "Unknown model."},
 	}
 
 	for _, tt := range tests {
@@ -260,40 +259,6 @@ func TestHandleStatusShowsSwitchProgress(t *testing.T) {
 	if !strings.Contains(text, "Switching: "+status) {
 		t.Fatalf("status does not report the running switch: %q", text)
 	}
-}
-
-func TestHandleSetModel(t *testing.T) {
-	t.Run("valid", func(t *testing.T) {
-		srv := &recordingServer{model: "cohere-transcribe-f16"}
-		h, ft := newTestHandler(t, srv)
-
-		if err := h.HandleMessage(commandMessage("/setmodel parakeet-tdt-0.6b-v3-q5_0")); err != nil {
-			t.Fatalf("HandleMessage: %v", err)
-		}
-
-		got := srv.setModels()
-		if len(got) != 1 || got[0] != "parakeet-tdt-0.6b-v3-q5_0" {
-			t.Fatalf("SetModel calls = %v", got)
-		}
-		text := ft.lastCall(t, "sendMessage").params.Get("text")
-		if !strings.Contains(text, "Model set to parakeet-tdt-0.6b-v3-q5_0") {
-			t.Fatalf("reply = %q", text)
-		}
-	})
-
-	t.Run("server error", func(t *testing.T) {
-		srv := &recordingServer{model: "cohere-transcribe-f16", setModelErr: errBoom}
-		h, ft := newTestHandler(t, srv)
-
-		if err := h.HandleMessage(commandMessage("/setmodel parakeet-tdt-0.6b-v3-q5_0")); err != nil {
-			t.Fatalf("HandleMessage: %v", err)
-		}
-
-		text := ft.lastCall(t, "sendMessage").params.Get("text")
-		if !strings.Contains(text, "Failed to change model: boom") {
-			t.Fatalf("reply = %q", text)
-		}
-	})
 }
 
 func TestHandleSetLang(t *testing.T) {
@@ -639,7 +604,7 @@ func TestHelpText(t *testing.T) {
 			t.Errorf("help text missing /%s:\n%s", cmd.Command, text)
 		}
 	}
-	for _, want := range []string{"<name>", "<code>", "Send a voice message"} {
+	for _, want := range []string{"<code>", "Send a voice message"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("help text missing %q:\n%s", want, text)
 		}

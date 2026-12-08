@@ -4,7 +4,7 @@ services:
     env_file:
       - .env
     environment:
-      # Leave these unset to let config.yaml (written by /setmodel and
+      # Leave these unset to let config.yaml (written by /models and
       # /setlang) win. A non-empty value here overrides the saved choice on
       # every start, so a freshly selected model would not survive a restart.
       - ASR_DEFAULT_MODEL=${ASR_DEFAULT_MODEL:-}

@@ -52,7 +52,6 @@ Model paths are inferred from the variant name. `Language` and `UserID` hot-relo
 | `/help` | Show available commands |
 | `/status` | Show current model, language, and downloaded models (with a "Change model" button) |
 | `/models` | Choose the ASR model from an inline keyboard (no typing needed) |
-| `/setmodel [name]` | Set ASR model by name (downloads if needed); without a name opens the model menu |
 | `/setlang <code>` | Set language (ISO 639-1, empty to clear) |
 
 A model switch runs in the background of the update loop while the menu keeps its
@@ -84,7 +83,7 @@ docker compose up -d
 Requires a `.env` file with `TELEGRAM_BOT_TOKEN`.
 
 The compose file leaves `ASR_DEFAULT_MODEL` and `ASR_LANGUAGE` unset, so the model
-and language picked from Telegram (`/setmodel`, `/setlang`) are written to
+and language picked from Telegram (`/models`, `/setlang`) are written to
 `config.yaml` and survive a restart. Set those variables only to force a value
 that must override the saved one.
 
