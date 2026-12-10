@@ -20,10 +20,6 @@ var (
 func init() {
 	rootCmd.Flags().StringVar(&flagModel, "model", "", "ASR model name")
 	rootCmd.Flags().StringVar(&flagLang, "lang", "", "Source language (ISO 639-1, e.g. en, fr, de)")
-
-	rootCmd.PersistentPreRun = func(cmd *cobra.Command, args []string) {
-		config.LoadModels()
-	}
 }
 
 var rootCmd = &cobra.Command{

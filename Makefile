@@ -4,7 +4,7 @@ IMG      ?= go-asr-bot
 TAG      ?= latest
 VERSION  ?= $(shell git describe --tags --always --dirty 2>/dev/null | sed 's/^v//')
 
-.PHONY: all build build-crispasr docker-build docker-build-arm64 pull pull-model crispasr-lib clean test coverage
+.PHONY: all build build-crispasr docker-build docker-build-arm64 crispasr-lib clean test coverage
 
 all: build
 

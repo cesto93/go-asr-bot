@@ -50,21 +50,10 @@ models:
 Fields left out fall back to the built-in definition with the same name, so an
 entry can also just override `base_url` or `model_file` of an existing variant.
 `backend` defaults to `crispasr`. The file is stored in
-`MODELS_DIR/<model_file>/<model_file>` and the model appears in `/models`,
-`/status` and `list --available`. Changes are picked up by the config watcher;
+`MODELS_DIR/<model_file>/<model_file>` and the model appears in `/models` and
+`/status`. Changes are picked up by the config watcher;
 removing or renaming an entry needs a restart. Saving the config (for example
 after a model switch) writes the effective mapping back to `config.yaml`.
-
-## CLI commands
-
-| Command | Description |
-| ------- | ----------- |
-| `go run . [--model <name>] [--lang <code>]` | Run the bot (long-polling) |
-| `go run . pull --model <name> [--upgrade] [--model-path <dir>]` | Download a model |
-| `go run . list [--model-path <dir>]` | List downloaded models |
-| `go run . list --available` | Show models available for download |
-| `go run . rm <name> [--model-path <dir>]` | Delete a downloaded model |
-| `go run . run <audio-file> [--model <name>] [--lang <code>]` | Transcribe a single file |
 
 ## Telegram bot commands
 
@@ -81,20 +70,20 @@ buttons: the menu and `/status` show which model is being switched to, the stage
 (downloading, loading, ...) and how long it has been running. A model whose file
 is truncated is downloaded again automatically before the load is retried.
 
-## Available models
+## Built-in models
 
-```bash
-# cohere-transcribe
-go run . pull --model cohere-transcribe-q8_0
-go run . pull --model cohere-transcribe-q4_k
-go run . pull --model cohere-transcribe-f16
+The built-in variants (all can be overridden or extended from `config.yaml`):
 
-# parakeet-tdt-0.6b-v3
-go run . pull --model parakeet-tdt-0.6b-v3-q4_k  # default
-go run . pull --model parakeet-tdt-0.6b-v3-q8_0
-go run . pull --model parakeet-tdt-0.6b-v3-q5_0
-go run . pull --model parakeet-tdt-0.6b-v3
-```
+- `cohere-transcribe-f16`
+- `cohere-transcribe-q8_0`
+- `cohere-transcribe-q4_k`
+- `parakeet-tdt-0.6b-v3`
+- `parakeet-tdt-0.6b-v3-q8_0`
+- `parakeet-tdt-0.6b-v3-q5_0`
+- `parakeet-tdt-0.6b-v3-q4_k` (default)
+
+Models are downloaded on demand when selected in `/models`; the default model is
+downloaded at startup when missing.
 
 ## Docker
 
@@ -136,7 +125,7 @@ The build script handles both amd64 and arm64 via the `TARGETARCH` environment v
 
 ```
 main.go              # entry point, graceful shutdown
-cmd/                 # cobra commands (root, pull, list, rm, run)
+cmd/                 # cobra root command (bot entrypoint)
 config/              # env/file config, ModelVariant definitions, HTTP download
 internal/asr/        # Engine interface + CrispASR CGO bridge
 internal/bot/        # bot struct, long-polling updates, hot-reload

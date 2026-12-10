@@ -42,7 +42,7 @@ models:
     # mmproj_file: optional sidecar
 ```
 
-Omitted fields fall back to the built-in entry with the same name, `backend` defaults to `crispasr`, trailing slashes on `base_url` are trimmed, and an entry without `model_file` or `base_url` is ignored with a warning. `Load`/`LoadModels` run at startup, on the config watcher and from the root command's `PersistentPreRun` (so the CLI sees config models); reloading merges again, removing an entry needs a restart. `Save` writes the effective registry back into `config.yaml`. Read the registry through `ModelVariantFor`, `ModelVariantNames`, `ModelVariantsSnapshot` (mutex-guarded); `RegisterModelVariant`/`UnregisterModelVariant` exist for tests and runtime additions. Do not reintroduce direct reads of a package-level map.
+Omitted fields fall back to the built-in entry with the same name, `backend` defaults to `crispasr`, trailing slashes on `base_url` are trimmed, and an entry without `model_file` or `base_url` is ignored with a warning. `Load`/`LoadModels` run at startup and on the config watcher; reloading merges again, removing an entry needs a restart. `Save` writes the effective registry back into `config.yaml`. Read the registry through `ModelVariantFor`, `ModelVariantNames`, `ModelVariantsSnapshot` (mutex-guarded); `RegisterModelVariant`/`UnregisterModelVariant` exist for tests and runtime additions. Do not reintroduce direct reads of a package-level map.
 
 `Language` and `UserID` changes hot-reload via fsnotify.
 
@@ -55,32 +55,6 @@ Omitted fields fall back to the built-in entry with the same name, `backend` def
 | `/status` | Show bot version, current model, language, and downloaded models (with "Change model" button) |
 | `/models` | Choose ASR model from an inline keyboard |
 | `/setlang <code>` | Set language (ISO 639-1, empty to clear) |
-
-## CLI commands
-
-| Command | Description |
-| ------- | ----------- |
-| `go run . [--model <name>] [--lang <code>]` | Run the bot (long-polling) |
-| `go run . pull --model <name> [--upgrade] [--model-path <dir>]` | Download a model |
-| `go run . list [--model-path <dir>]` | List downloaded models |
-| `go run . list --available` | Show models available for download |
-| `go run . rm <name> [--model-path <dir>]` | Delete a downloaded model |
-| `go run . run <audio-file> [--model <name>] [--lang <code>]` | Transcribe a single file from CLI |
-
-## Pull models
-
-```bash
-go run . pull --model cohere-transcribe-q8_0
-go run . pull --model cohere-transcribe-q4_k
-go run . pull --model cohere-transcribe-f16
-go run . pull --model parakeet-tdt-0.6b-v3-q4_k
-go run . pull --model parakeet-tdt-0.6b-v3-q8_0
-go run . pull --model parakeet-tdt-0.6b-v3-q5_0
-go run . pull --model parakeet-tdt-0.6b-v3
-
-# List downloaded models
-go run . list
-```
 
 ## Build CrispASR C library
 
@@ -175,7 +149,7 @@ Data lives in named volumes, never in the project directory: `asr-data` is mount
 
 ```
 main.go              # entry point, graceful shutdown
-cmd/                 # cobra commands (root, pull, list, rm, run)
+cmd/                 # cobra root command (bot entrypoint)
 config/              # env/file config, ModelVariant definitions, HTTP download
 internal/asr/        # Engine interface + CrispASR CGO bridge
 internal/bot/        # bot struct, long-polling updates, hot-reload
@@ -211,7 +185,7 @@ Each model variant lives in its own subdirectory named after the model `.gguf` f
 
 - Model download uses `net/http` directly, writing files to `MODELS_DIR/<model-file>/<model-file>`. The file is written to `<name>.part` and renamed on success, so an interrupted download is never mistaken for a complete model.
 - Downloads use a dedicated client (`downloadClient` in `config/download.go`) with dial/TLS/response-header timeouts and a 2 minute idle watchdog: if no bytes arrive for that long the request is cancelled and the download fails instead of hanging. Progress is logged every 15s, and a `Content-Length` mismatch aborts the download.
-- `DownloadModelTo(variant, dir)` backs both `DownloadModel` (uses `MODELS_DIR`) and `pull --model-path`. `DownloadModelWithProgress` adds a byte-progress callback used by the bot menu.
+- `DownloadModelTo(variant, dir)` backs `DownloadModel` (uses `MODELS_DIR`). `DownloadModelWithProgress` adds a byte-progress callback used by the bot menu.
 - If a model directory contains a subdirectory instead of the expected file (e.g. from an older download), `ResolveModelPath` in `config/models.go` drills one level deeper automatically.
 - `ModelFileExists` (stat only, no network) is what the bot and startup use to decide whether to download; `RepairModel` is the heavier variant: it HEADs the published file, compares `Content-Length` with the local size, and re-downloads when they differ. This exists because a model left truncated by an interrupted download of an older release was never picked up again (the file already existed) and failed to load on every selection.
 - Model paths also support an `mmproj-*` sidecar file (not currently used by CrispASR, but kept for potential future mmproj support).
@@ -235,7 +209,6 @@ CGO_ENABLED=0 go test -covermode=atomic -coverprofile=coverage.out ./...
 - `internal/handlers/`: command and callback routing against a fake Telegram API (`httptest` + `tgbotapi.NewBotAPIWithAPIEndpoint`), model menu labels and switch-status rendering, the keyboard surviving a switch edit, the fresh-message fallback when an edit fails, `findGGUF`, `downloadedModels`, `HelpText`.
 - `internal/bot/`: authorization, message classification, `SetModel` switch state/single-flight/pre-load repair/restore/re-download, `loadWithTimeout` freeing the switch after a hung load, language persistence and `Reload`. The engine factory is injectable (`Bot.newEngine`) so switches are tested without CGO.
 - `internal/asr/`: backend factory wiring and `AudioToPCM*` temp-file handling via an injected `crispASRLoad`.
-- `cmd/`: `humanSize`, recursive `findGGUF`, variant/backend lookup and `listModels` output.
 
 ## Conventions
 
