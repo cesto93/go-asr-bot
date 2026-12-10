@@ -3,7 +3,6 @@ package cmd
 import (
 	"fmt"
 	"os"
-	"sort"
 
 	"github.com/cesto93/go-asr-bot/config"
 	"github.com/cesto93/go-asr-bot/internal/asr"
@@ -31,15 +30,10 @@ var runCmd = &cobra.Command{
 		if modelName == "" {
 			modelName = cfg.DefaultModel
 		}
-		v, ok := config.ModelVariants[modelName]
+		v, ok := config.ModelVariantFor(modelName)
 		if !ok {
 			fmt.Printf("unknown model %q\n\navailable variants:\n", modelName)
-			keys := make([]string, 0, len(config.ModelVariants))
-			for k := range config.ModelVariants {
-				keys = append(keys, k)
-			}
-			sort.Strings(keys)
-			for _, k := range keys {
+			for _, k := range config.ModelVariantNames() {
 				fmt.Printf("  %s\n", k)
 			}
 			os.Exit(1)

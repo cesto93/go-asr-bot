@@ -193,7 +193,7 @@ func (b *Bot) SetModel(name string) error {
 	}
 	defer b.switchMu.Unlock()
 
-	v, ok := config.ModelVariants[name]
+	v, ok := config.ModelVariantFor(name)
 	if !ok {
 		return fmt.Errorf("unknown model %q", name)
 	}

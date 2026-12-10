@@ -20,6 +20,10 @@ var (
 func init() {
 	rootCmd.Flags().StringVar(&flagModel, "model", "", "ASR model name")
 	rootCmd.Flags().StringVar(&flagLang, "lang", "", "Source language (ISO 639-1, e.g. en, fr, de)")
+
+	rootCmd.PersistentPreRun = func(cmd *cobra.Command, args []string) {
+		config.LoadModels()
+	}
 }
 
 var rootCmd = &cobra.Command{
@@ -36,9 +40,9 @@ var rootCmd = &cobra.Command{
 		if modelName == "" {
 			modelName = cfg.DefaultModel
 		}
-		v, ok := config.ModelVariants[modelName]
+		v, ok := config.ModelVariantFor(modelName)
 		if !ok {
-			slog.Error("unknown model", "name", modelName)
+			slog.Error("unknown model", "name", modelName, "available", config.ModelVariantNames())
 			os.Exit(1)
 		}
 

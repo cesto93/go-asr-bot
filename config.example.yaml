@@ -1,0 +1,48 @@
+# Example go-asr-bot configuration.
+# Copy to /opt/go-asr-bot/config.yaml (or the path in CONFIG_PATH).
+# Environment variables override the values in this file.
+
+log_level: info
+user_id: 0
+language: ""
+default_model: parakeet-tdt-0.6b-v3-q4_k
+crispasr_threads: 4
+telegram_token: ""
+
+# Model variants available for download and selection. The built-in variants
+# are merged with this section, so a new entry is enough to add a model:
+#
+#   my-model:
+#     model_file: my-model.gguf
+#     base_url: https://huggingface.co/my/repo/resolve/main
+#     backend: crispasr
+#     mmproj_file: mmproj-my-model.gguf   # optional
+models:
+  cohere-transcribe-f16:
+    model_file: cohere-transcribe.gguf
+    base_url: https://huggingface.co/cstr/cohere-transcribe-03-2026-GGUF/resolve/main
+    backend: crispasr
+  cohere-transcribe-q8_0:
+    model_file: cohere-transcribe-q8_0.gguf
+    base_url: https://huggingface.co/cstr/cohere-transcribe-03-2026-GGUF/resolve/main
+    backend: crispasr
+  cohere-transcribe-q4_k:
+    model_file: cohere-transcribe-q4_k.gguf
+    base_url: https://huggingface.co/cstr/cohere-transcribe-03-2026-GGUF/resolve/main
+    backend: crispasr
+  parakeet-tdt-0.6b-v3:
+    model_file: parakeet-tdt-0.6b-v3.gguf
+    base_url: https://huggingface.co/cstr/parakeet-tdt-0.6b-v3-GGUF/resolve/main
+    backend: crispasr
+  parakeet-tdt-0.6b-v3-q8_0:
+    model_file: parakeet-tdt-0.6b-v3-q8_0.gguf
+    base_url: https://huggingface.co/cstr/parakeet-tdt-0.6b-v3-GGUF/resolve/main
+    backend: crispasr
+  parakeet-tdt-0.6b-v3-q5_0:
+    model_file: parakeet-tdt-0.6b-v3-q5_0.gguf
+    base_url: https://huggingface.co/cstr/parakeet-tdt-0.6b-v3-GGUF/resolve/main
+    backend: crispasr
+  parakeet-tdt-0.6b-v3-q4_k:
+    model_file: parakeet-tdt-0.6b-v3-q4_k.gguf
+    base_url: https://huggingface.co/cstr/parakeet-tdt-0.6b-v3-GGUF/resolve/main
+    backend: crispasr

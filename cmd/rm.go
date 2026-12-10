@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 
 	"github.com/cesto93/go-asr-bot/config"
 	"github.com/spf13/cobra"
@@ -23,15 +22,10 @@ Use "go-asr-bot list" to see available models, or
 	Run: func(cmd *cobra.Command, args []string) {
 		variant := args[0]
 
-		v, ok := config.ModelVariants[variant]
+		v, ok := config.ModelVariantFor(variant)
 		if !ok {
 			fmt.Printf("unknown model %q\n\navailable variants:\n", variant)
-			keys := make([]string, 0, len(config.ModelVariants))
-			for k := range config.ModelVariants {
-				keys = append(keys, k)
-			}
-			sort.Strings(keys)
-			for _, k := range keys {
+			for _, k := range config.ModelVariantNames() {
 				fmt.Printf("  %s\n", k)
 			}
 			os.Exit(1)

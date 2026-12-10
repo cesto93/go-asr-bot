@@ -97,7 +97,8 @@ func TestFindGGUF(t *testing.T) {
 
 func TestModelVariantName(t *testing.T) {
 	const variant = "parakeet-tdt-0.6b-v3-q8_0"
-	if got := modelVariantName(config.ModelVariants[variant].ModelFile); got != variant {
+	v, _ := config.ModelVariantFor(variant)
+	if got := modelVariantName(v.ModelFile); got != variant {
 		t.Fatalf("modelVariantName() = %q, want %q", got, variant)
 	}
 	if got := modelVariantName("unknown.gguf"); got != "unknown.gguf" {
@@ -107,8 +108,8 @@ func TestModelVariantName(t *testing.T) {
 
 func TestDetermineBackend(t *testing.T) {
 	const variant = "test-backend"
-	config.ModelVariants[variant] = config.ModelVariant{ModelFile: "test-backend.gguf", Backend: "custom"}
-	defer delete(config.ModelVariants, variant)
+	config.RegisterModelVariant(variant, config.ModelVariant{ModelFile: "test-backend.gguf", Backend: "custom"})
+	defer config.UnregisterModelVariant(variant)
 
 	if got := determineBackend("test-backend.gguf"); got != "custom" {
 		t.Fatalf("determineBackend() = %q, want custom", got)
@@ -122,7 +123,7 @@ func TestListModels(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "missing", "models")
 
 	const variant = "parakeet-tdt-0.6b-v3-q4_k"
-	v := config.ModelVariants[variant]
+	v, _ := config.ModelVariantFor(variant)
 	modelDir := filepath.Join(dir, v.ModelFile)
 	if err := os.MkdirAll(modelDir, 0755); err != nil {
 		t.Fatal(err)

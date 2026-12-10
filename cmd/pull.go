@@ -36,7 +36,7 @@ var pullCmd = &cobra.Command{
 }
 
 func downloadModel(variant, destDir string, upgrade bool) error {
-	v, ok := config.ModelVariants[variant]
+	v, ok := config.ModelVariantFor(variant)
 	if !ok {
 		return fmt.Errorf("unknown model variant %q", variant)
 	}

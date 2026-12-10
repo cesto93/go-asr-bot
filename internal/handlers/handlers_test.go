@@ -231,7 +231,7 @@ func TestHandleStatusListsDownloadedModels(t *testing.T) {
 	h, ft := newTestHandler(t, &recordingServer{model: "cohere-transcribe-f16"})
 
 	const downloaded = "parakeet-tdt-0.6b-v3-q5_0"
-	v := config.ModelVariants[downloaded]
+	v, _ := config.ModelVariantFor(downloaded)
 	dir := config.ModelsDir()
 	if err := os.MkdirAll(filepath.Join(dir, v.ModelFile), 0755); err != nil {
 		t.Fatal(err)
@@ -696,7 +696,8 @@ func TestFindGGUF(t *testing.T) {
 
 func TestModelVariantName(t *testing.T) {
 	const variant = "parakeet-tdt-0.6b-v3-q4_k"
-	if got := modelVariantName(config.ModelVariants[variant].ModelFile); got != variant {
+	v, _ := config.ModelVariantFor(variant)
+	if got := modelVariantName(v.ModelFile); got != variant {
 		t.Fatalf("modelVariantName() = %q, want %q", got, variant)
 	}
 	if got := modelVariantName("unknown.gguf"); got != "" {
@@ -709,7 +710,7 @@ func TestDownloadedModels(t *testing.T) {
 	t.Setenv("MODELS_DIR", dir)
 
 	const variant = "parakeet-tdt-0.6b-v3-q5_0"
-	v := config.ModelVariants[variant]
+	v, _ := config.ModelVariantFor(variant)
 	if err := os.MkdirAll(filepath.Join(dir, v.ModelFile), 0755); err != nil {
 		t.Fatal(err)
 	}

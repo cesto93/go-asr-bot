@@ -135,11 +135,7 @@ func listModels(dir string) error {
 }
 
 func listAvailableModels() {
-	names := make([]string, 0, len(config.ModelVariants))
-	for k := range config.ModelVariants {
-		names = append(names, k)
-	}
-	sort.Strings(names)
+	names := config.ModelVariantNames()
 
 	fmt.Println("Available models for download:")
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
@@ -147,7 +143,10 @@ func listAvailableModels() {
 	fmt.Fprintln(w, "-------\t-------\t-----")
 
 	for _, name := range names {
-		v := config.ModelVariants[name]
+		v, ok := config.ModelVariantFor(name)
+		if !ok {
+			continue
+		}
 		files := v.ModelFile
 		if v.MMProjFile != "" {
 			files += ", " + v.MMProjFile
@@ -181,7 +180,7 @@ func findGGUF(dir string) (models, mmprojs []string) {
 }
 
 func modelVariantName(filename string) string {
-	for k, v := range config.ModelVariants {
+	for k, v := range config.ModelVariantsSnapshot() {
 		if v.ModelFile == filename {
 			return k
 		}
@@ -190,7 +189,7 @@ func modelVariantName(filename string) string {
 }
 
 func determineBackend(name string) string {
-	for _, v := range config.ModelVariants {
+	for _, v := range config.ModelVariantsSnapshot() {
 		if v.ModelFile == name {
 			return v.Backend
 		}

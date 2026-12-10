@@ -31,7 +31,29 @@ Config is loaded from YAML (`/opt/go-asr-bot/config.yaml`), `.env`, and environm
 | `MODELS_DIR`         | Model storage directory       | `/opt/go-asr-bot/models` |
 | `CONFIG_PATH`        | Path to YAML config file      | `/opt/go-asr-bot/config.yaml` |
 
-Model paths are inferred from the variant name. `Language` and `UserID` hot-reload via fsnotify; other changes require restart.
+Model paths are inferred from the variant name. `Language`, `UserID` and model definitions hot-reload via fsnotify; other changes require restart.
+
+### Model definitions
+
+The available models are defined under `models` in `config.yaml`. The built-in
+variants are merged with the file, so a new model only needs an entry here:
+
+```yaml
+models:
+  my-model:
+    model_file: my-model.gguf
+    base_url: https://huggingface.co/my/repo/resolve/main
+    backend: crispasr
+    # mmproj_file: mmproj-my-model.gguf   # optional sidecar
+```
+
+Fields left out fall back to the built-in definition with the same name, so an
+entry can also just override `base_url` or `model_file` of an existing variant.
+`backend` defaults to `crispasr`. The file is stored in
+`MODELS_DIR/<model_file>/<model_file>` and the model appears in `/models`,
+`/status` and `list --available`. Changes are picked up by the config watcher;
+removing or renaming an entry needs a restart. Saving the config (for example
+after a model switch) writes the effective mapping back to `config.yaml`.
 
 ## CLI commands
 

@@ -20,8 +20,8 @@ func TestDownloadModelTo(t *testing.T) {
 	defer srv.Close()
 
 	const variant = "test-download"
-	ModelVariants[variant] = ModelVariant{ModelFile: "test.gguf", BaseURL: srv.URL}
-	defer delete(ModelVariants, variant)
+	RegisterModelVariant(variant, ModelVariant{ModelFile: "test.gguf", BaseURL: srv.URL})
+	defer UnregisterModelVariant(variant)
 
 	destDir := filepath.Join(t.TempDir(), "nested", "models")
 	if err := DownloadModelTo(variant, destDir); err != nil {
@@ -74,8 +74,8 @@ func TestDownloadFileAbortsWhenStalled(t *testing.T) {
 
 func TestDownloadModelWithCancelledContext(t *testing.T) {
 	const variant = "test-cancel"
-	ModelVariants[variant] = ModelVariant{ModelFile: "cancel.gguf", BaseURL: "http://127.0.0.1:1"}
-	defer delete(ModelVariants, variant)
+	RegisterModelVariant(variant, ModelVariant{ModelFile: "cancel.gguf", BaseURL: "http://127.0.0.1:1"})
+	defer UnregisterModelVariant(variant)
 	t.Setenv("MODELS_DIR", t.TempDir())
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -100,8 +100,8 @@ func TestDownloadModelToSkipsExistingFiles(t *testing.T) {
 	defer srv.Close()
 
 	const variant = "test-existing"
-	ModelVariants[variant] = ModelVariant{ModelFile: "existing.gguf", BaseURL: srv.URL}
-	defer delete(ModelVariants, variant)
+	RegisterModelVariant(variant, ModelVariant{ModelFile: "existing.gguf", BaseURL: srv.URL})
+	defer UnregisterModelVariant(variant)
 
 	destDir := t.TempDir()
 	dest := filepath.Join(destDir, "existing.gguf", "existing.gguf")
@@ -133,8 +133,8 @@ func TestDownloadModelWithProgress(t *testing.T) {
 	defer srv.Close()
 
 	const variant = "test-progress"
-	ModelVariants[variant] = ModelVariant{ModelFile: "progress.gguf", BaseURL: srv.URL}
-	defer delete(ModelVariants, variant)
+	RegisterModelVariant(variant, ModelVariant{ModelFile: "progress.gguf", BaseURL: srv.URL})
+	defer UnregisterModelVariant(variant)
 	t.Setenv("MODELS_DIR", t.TempDir())
 
 	var total int64
@@ -170,8 +170,8 @@ func TestRepairModel(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	ModelVariants[variant] = ModelVariant{ModelFile: file, BaseURL: srv.URL}
-	defer delete(ModelVariants, variant)
+	RegisterModelVariant(variant, ModelVariant{ModelFile: file, BaseURL: srv.URL})
+	defer UnregisterModelVariant(variant)
 
 	dir := t.TempDir()
 	t.Setenv("MODELS_DIR", dir)
@@ -234,8 +234,8 @@ func TestRepairModel(t *testing.T) {
 
 func TestModelFileExists(t *testing.T) {
 	const variant = "test-exists"
-	ModelVariants[variant] = ModelVariant{ModelFile: "exists.gguf", BaseURL: "http://example.invalid"}
-	defer delete(ModelVariants, variant)
+	RegisterModelVariant(variant, ModelVariant{ModelFile: "exists.gguf", BaseURL: "http://example.invalid"})
+	defer UnregisterModelVariant(variant)
 
 	dir := t.TempDir()
 	t.Setenv("MODELS_DIR", dir)
@@ -280,12 +280,12 @@ func TestDownloadModelToWithMMProj(t *testing.T) {
 	defer srv.Close()
 
 	const variant = "test-mmproj"
-	ModelVariants[variant] = ModelVariant{
+	RegisterModelVariant(variant, ModelVariant{
 		ModelFile:  "m.gguf",
 		MMProjFile: "mmproj-m.gguf",
 		BaseURL:    srv.URL,
-	}
-	defer delete(ModelVariants, variant)
+	})
+	defer UnregisterModelVariant(variant)
 
 	destDir := t.TempDir()
 	if err := DownloadModelTo(variant, destDir); err != nil {

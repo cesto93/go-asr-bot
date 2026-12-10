@@ -45,6 +45,11 @@ type Config struct {
 	// DefaultModel is the model variant used when no --model flag is given
 	DefaultModel string
 
+	// Models is the effective model registry: the built-in variants merged
+	// with the "models" section of the config file. Save writes it back so the
+	// mapping stays editable from config.yaml.
+	Models map[string]ModelVariant
+
 	CrispasrThreads int
 	ModelsDir       string
 }
@@ -71,12 +76,15 @@ func Load() *Config {
 
 	v.ReadInConfig()
 
+	LoadModels()
+
 	return &Config{
 		TelegramToken:   v.GetString("telegram_token"),
 		LogLevel:        v.GetString("log_level"),
 		UserID:          v.GetInt64("user_id"),
 		Language:        v.GetString("language"),
 		DefaultModel:    v.GetString("default_model"),
+		Models:          ModelVariantsSnapshot(),
 		CrispasrThreads: v.GetInt("crispasr_threads"),
 		ModelsDir:       ModelsDir(),
 	}
@@ -97,6 +105,12 @@ func Save(cfg *Config) error {
 	v.Set("default_model", cfg.DefaultModel)
 	v.Set("crispasr_threads", cfg.CrispasrThreads)
 	v.Set("telegram_token", cfg.TelegramToken)
+
+	models := cfg.Models
+	if models == nil {
+		models = ModelVariantsSnapshot()
+	}
+	v.Set("models", models)
 
 	if err := os.MkdirAll(filepath.Dir(ConfigPath()), 0775); err != nil {
 		return err

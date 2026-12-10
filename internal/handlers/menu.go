@@ -3,7 +3,6 @@ package handlers
 import (
 	"fmt"
 	"log/slog"
-	"sort"
 	"strings"
 	"time"
 
@@ -68,7 +67,7 @@ func (h *Handler) handleModelCloseCallback(cq *tgbotapi.CallbackQuery) error {
 
 func (h *Handler) handleModelSelectCallback(cq *tgbotapi.CallbackQuery) error {
 	name := strings.TrimPrefix(cq.Data, callbackModelSelect)
-	if _, ok := config.ModelVariants[name]; !ok {
+	if _, ok := config.ModelVariantFor(name); !ok {
 		return h.answerCallback(cq.ID, "Unknown model.")
 	}
 
@@ -234,11 +233,7 @@ func (h *Handler) modelKeyboard() tgbotapi.InlineKeyboardMarkup {
 		downloaded[m] = true
 	}
 
-	names := make([]string, 0, len(config.ModelVariants))
-	for name := range config.ModelVariants {
-		names = append(names, name)
-	}
-	sort.Strings(names)
+	names := config.ModelVariantNames()
 
 	var rows [][]tgbotapi.InlineKeyboardButton
 	var row []tgbotapi.InlineKeyboardButton

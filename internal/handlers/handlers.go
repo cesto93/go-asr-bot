@@ -195,7 +195,7 @@ func findGGUF(dir string) (models []string) {
 }
 
 func modelVariantName(filename string) string {
-	for k, v := range config.ModelVariants {
+	for k, v := range config.ModelVariantsSnapshot() {
 		if v.ModelFile == filename {
 			return k
 		}

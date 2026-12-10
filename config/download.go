@@ -68,7 +68,7 @@ func downloadModelTo(variant, destDir string, progress DownloadProgress) error {
 }
 
 func downloadModelToCtx(ctx context.Context, variant, destDir string, progress DownloadProgress) error {
-	v, ok := ModelVariants[variant]
+	v, ok := ModelVariantFor(variant)
 	if !ok {
 		return fmt.Errorf("unknown model variant %q", variant)
 	}
@@ -261,7 +261,7 @@ func RepairModel(variant string, progress DownloadProgress) (bool, error) {
 
 // RepairModelCtx is RepairModel with a caller deadline for the re-download.
 func RepairModelCtx(ctx context.Context, variant string, progress DownloadProgress) (bool, error) {
-	v, ok := ModelVariants[variant]
+	v, ok := ModelVariantFor(variant)
 	if !ok {
 		return false, fmt.Errorf("unknown model variant %q", variant)
 	}

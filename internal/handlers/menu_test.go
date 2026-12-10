@@ -37,7 +37,7 @@ func TestModelKeyboardLabelsAndData(t *testing.T) {
 	for _, row := range kb.InlineKeyboard {
 		buttons += len(row)
 	}
-	if want := len(config.ModelVariants) + 1; buttons != want {
+	if want := len(config.ModelVariantsSnapshot()) + 1; buttons != want {
 		t.Fatalf("got %d buttons, want %d", buttons, want)
 	}
 
@@ -53,7 +53,7 @@ func TestModelKeyboardLabelsAndData(t *testing.T) {
 			}
 
 			name := strings.TrimPrefix(*btn.CallbackData, callbackModelSelect)
-			if _, ok := config.ModelVariants[name]; !ok {
+			if _, ok := config.ModelVariantFor(name); !ok {
 				t.Fatalf("callback data references unknown model %q", name)
 			}
 
@@ -84,7 +84,7 @@ func TestModelKeyboardMarksDownloadedModels(t *testing.T) {
 	t.Setenv("MODELS_DIR", dir)
 
 	const downloaded = "parakeet-tdt-0.6b-v3-q5_0"
-	v := config.ModelVariants[downloaded]
+	v, _ := config.ModelVariantFor(downloaded)
 	if err := os.MkdirAll(filepath.Join(dir, v.ModelFile), 0755); err != nil {
 		t.Fatal(err)
 	}

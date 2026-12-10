@@ -202,8 +202,8 @@ func registerVariant(t *testing.T, name, body string) config.ModelVariant {
 	t.Cleanup(srv.Close)
 
 	v := config.ModelVariant{ModelFile: name + ".gguf", BaseURL: srv.URL, Backend: "crispasr"}
-	config.ModelVariants[name] = v
-	t.Cleanup(func() { delete(config.ModelVariants, name) })
+	config.RegisterModelVariant(name, v)
+	t.Cleanup(func() { config.UnregisterModelVariant(name) })
 
 	return v
 }

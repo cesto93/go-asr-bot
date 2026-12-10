@@ -29,6 +29,21 @@ Config loaded from YAML (`/opt/go-asr-bot/config.yaml`) + `.env` + environment v
 
 Model paths are always inferred from the selected model variant (via `--model` flag or `ASR_DEFAULT_MODEL`).
 
+### Model definitions
+
+Model variants are no longer only the compiled-in map: `LoadModels` (`config/models.go`) merges the `models` section of `config.yaml` over `defaultModelVariants`, so a new model can be added without rebuilding:
+
+```yaml
+models:
+  my-model:
+    model_file: my-model.gguf
+    base_url: https://huggingface.co/my/repo/resolve/main
+    backend: crispasr
+    # mmproj_file: optional sidecar
+```
+
+Omitted fields fall back to the built-in entry with the same name, `backend` defaults to `crispasr`, trailing slashes on `base_url` are trimmed, and an entry without `model_file` or `base_url` is ignored with a warning. `Load`/`LoadModels` run at startup, on the config watcher and from the root command's `PersistentPreRun` (so the CLI sees config models); reloading merges again, removing an entry needs a restart. `Save` writes the effective registry back into `config.yaml`. Read the registry through `ModelVariantFor`, `ModelVariantNames`, `ModelVariantsSnapshot` (mutex-guarded); `RegisterModelVariant`/`UnregisterModelVariant` exist for tests and runtime additions. Do not reintroduce direct reads of a package-level map.
+
 `Language` and `UserID` changes hot-reload via fsnotify.
 
 ## Telegram bot commands
