@@ -139,6 +139,8 @@ Requires a `.env` file with `TELEGRAM_BOT_TOKEN` set.
 
 Data lives in named volumes, never in the project directory: `asr-data` is mounted at `/opt/go-asr-bot` (config.yaml) and `asr-models` at `/opt/go-asr-bot/models`. Do not bind-mount the repository at `/opt/go-asr-bot`: if that host directory is deleted or replaced (e.g. `rm -rf` + re-clone) while the container keeps running, the bind mount is orphaned and every path below it fails with `ENOENT` (`mkdir /opt/go-asr-bot/models: no such file or directory`). The container then has to be recreated with `docker compose up -d --force-recreate`.
 
+The only bind mount is a single file: `./config.yaml:/opt/go-asr-bot/config.yaml`, layered on top of the `asr-data` volume so the local file is what the bot reads and `config.Save` rewrites. It must exist before the first `docker compose up` (otherwise Docker creates a directory at that path); `scripts/install.sh` copies `config.example.yaml` to `config.yaml` when missing. Two consequences worth remembering: the container runs as root, so a rewritten file becomes host `root:root 0600` (fix with `sudo chown`), and the mount follows the inode — an editor that saves by rename replaces the host file while the container keeps the old one, and the fsnotify watcher does not see it. Edit the file in place (or `docker compose up -d --force-recreate` afterwards).
+
 `scripts/install.sh` pulls the published multi-arch image from GHCR (it does not build locally).
 
 ## Runtime dependencies

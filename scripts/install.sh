@@ -8,5 +8,10 @@ if [[ ! -f "$COMPOSE_FILE" ]]; then
     exit 1
 fi
 
+if [[ ! -f config.yaml ]]; then
+    cp config.example.yaml config.yaml
+    echo "Created config.yaml from config.example.yaml"
+fi
+
 docker compose pull
 docker compose up -d

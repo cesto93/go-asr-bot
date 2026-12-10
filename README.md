@@ -100,6 +100,8 @@ that must override the saved one.
 
 Config and models are kept in the named volumes `asr-data` (`/opt/go-asr-bot`) and `asr-models` (`/opt/go-asr-bot/models`). The repository is not bind-mounted into the container, so deleting or moving the project directory cannot break a running container. If you change the compose file or move the project, recreate the container with `docker compose up -d --force-recreate`.
 
+The one exception is `config.yaml`: the compose file bind-mounts `./config.yaml` over the copy in `asr-data`, so the file in the project directory is the one the bot reads and rewrites. Create it first (`cp config.example.yaml config.yaml`); a missing file is created as a directory by Docker, so `scripts/install.sh` copies the example for you. The container runs as root, so after a model/language switch the host file is owned by `root` — `sudo chown $USER config.yaml` to edit it again. Save it in place: an editor that replaces the file (rename) leaves the container on the old inode until the container is recreated.
+
 The Dockerfile rebuilds ggml from source without AVX-512 to avoid SIGILL on CPUs lacking AVX-512 support (e.g. Intel i7-1355U).
 
 ARM64 builds are supported via `TARGETARCH=arm64`:

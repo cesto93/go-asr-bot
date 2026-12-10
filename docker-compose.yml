@@ -13,6 +13,12 @@ services:
       - USER_ID=${USER_ID:-0}
       - ASR_MODEL=${ASR_MODEL:-}
     volumes:
+      # Local config.yaml bind-mounted over the copy inside the asr-data
+      # volume, so the bot reads (and rewrites) the file in the project
+      # directory. Create it once with: cp config.example.yaml config.yaml
+      # A missing host file makes Docker create a directory instead, so the
+      # bot would start without config.
+      - ./config.yaml:/opt/go-asr-bot/config.yaml
       - asr-data:/opt/go-asr-bot
       - asr-models:/opt/go-asr-bot/models
     restart: unless-stopped
