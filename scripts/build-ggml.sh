@@ -38,10 +38,28 @@ echo "Rebuilding ggml from source (GGML_NATIVE=OFF)..."
 curl -sL "https://github.com/CrispStrobe/ggml/archive/${GGML_COMMIT}.tar.gz" \
 	| tar xzf - --strip-components=1 -C "$GGML_SRC"
 
+# On ARM64, GGML_NATIVE=OFF alone leaves __ARM_FEATURE_DOTPROD undefined, so
+# ggml_cpu_has_dotprod() compiles to a constant 0. The prebuilt libcrispasr
+# (built with native flags) decides from its own macros to repack Q4_K/Q5_K
+# tensors at session open, but the rebuilt ggml then has no tensor traits for
+# them (ggml_repack_get_optimal_repack_type returns nullptr) and the open
+# dereferences null: SIGSEGV in crispasr_session_open for any model loaded
+# through the generic repack path (e.g. cohere-transcribe-2). Pin the same
+# baseline the release tarball ships (dotprod + fp16 vector arithmetic, no
+# SVE, no i8mm) so the rebuilt feature constants match libcrispasr's.
+ARCH_FLAGS=""
+case "$(uname -m)" in
+aarch64 | arm64)
+	ARCH_FLAGS="-march=armv8.2-a+dotprod+fp16"
+	;;
+esac
+
 cmake -B "$GGML_BUILD" -S "$GGML_SRC" \
 	-DBUILD_SHARED_LIBS=ON \
 	-DGGML_NATIVE=OFF \
 	-DGGML_OPENMP=ON \
+	-DCMAKE_C_FLAGS="${ARCH_FLAGS}" \
+	-DCMAKE_CXX_FLAGS="${ARCH_FLAGS}" \
 	-DGGML_BUILD_TESTS=OFF \
 	-DGGML_BUILD_EXAMPLES=OFF
 
