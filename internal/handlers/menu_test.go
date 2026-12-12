@@ -25,7 +25,9 @@ func TestModelKeyboardLabelsAndData(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("MODELS_DIR", dir)
 
-	const current = "cohere-transcribe-q8_0"
+	const current = currentTestModel
+	registerTestModel(t, current)
+	registerTestModel(t, targetTestModel)
 	h := &Handler{server: fakeServer{model: current}}
 
 	kb := h.modelKeyboard()
@@ -83,8 +85,8 @@ func TestModelKeyboardMarksDownloadedModels(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("MODELS_DIR", dir)
 
-	const downloaded = "parakeet-tdt-0.6b-v3-q5_0"
-	v, _ := config.ModelVariantFor(downloaded)
+	const downloaded = downloadedTestModel
+	v := registerTestModel(t, downloaded)
 	if err := os.MkdirAll(filepath.Join(dir, v.ModelFile), 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +94,7 @@ func TestModelKeyboardMarksDownloadedModels(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	h := &Handler{server: fakeServer{model: "cohere-transcribe-f16"}}
+	h := &Handler{server: fakeServer{model: currentTestModel}}
 
 	for _, row := range h.modelKeyboard().InlineKeyboard {
 		for _, btn := range row {
@@ -109,7 +111,7 @@ func TestModelKeyboardMarksDownloadedModels(t *testing.T) {
 }
 
 func TestStatusKeyboardOpensMenu(t *testing.T) {
-	h := &Handler{server: fakeServer{model: "cohere-transcribe-f16"}}
+	h := &Handler{server: fakeServer{model: currentTestModel}}
 	kb := h.statusKeyboard()
 
 	if len(kb.InlineKeyboard) != 1 || len(kb.InlineKeyboard[0]) != 1 {
@@ -122,14 +124,14 @@ func TestStatusKeyboardOpensMenu(t *testing.T) {
 }
 
 func TestModelMenuShowsSwitchStatus(t *testing.T) {
-	const status = "parakeet-tdt-0.6b-v3-q8_0 (loading, 3s)"
+	const status = targetTestModel + " (loading, 3s)"
 
-	text := (&Handler{server: fakeServer{model: "cohere-transcribe-f16", status: status}}).modelMenuText()
+	text := (&Handler{server: fakeServer{model: currentTestModel, status: status}}).modelMenuText()
 	if !strings.Contains(text, "Switching: "+status) {
 		t.Fatalf("menu does not report the running switch: %q", text)
 	}
 
-	text = (&Handler{server: fakeServer{model: "cohere-transcribe-f16"}}).modelMenuText()
+	text = (&Handler{server: fakeServer{model: currentTestModel}}).modelMenuText()
 	if strings.Contains(text, "Switching:") {
 		t.Fatalf("idle menu reports a switch: %q", text)
 	}

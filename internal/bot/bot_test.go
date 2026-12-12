@@ -109,14 +109,14 @@ func TestSetModelSingleFlight(t *testing.T) {
 	b.switchMu.Lock()
 	defer b.switchMu.Unlock()
 
-	err := b.SetModel("cohere-transcribe-f16")
+	err := b.SetModel("parakeet-tdt-0.6b-v3-q4_k")
 	if err == nil || !strings.Contains(err.Error(), "already in progress") {
 		t.Fatalf("SetModel() error = %v", err)
 	}
 }
 
 func TestSetModelNoopWhenActive(t *testing.T) {
-	const name = "cohere-transcribe-f16"
+	const name = "parakeet-tdt-0.6b-v3-q4_k"
 	b := &Bot{modelName: name, engine: &stubEngine{}}
 
 	if err := b.SetModel(name); err != nil {

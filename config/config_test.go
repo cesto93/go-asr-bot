@@ -128,13 +128,13 @@ func TestLoadPrecedence(t *testing.T) {
 		"log_level: warn",
 		"user_id: 5",
 		"language: de",
-		"default_model: cohere-transcribe-f16",
+		"default_model: legacy-model",
 		"crispasr_threads: 8",
 		"telegram_token: from-file",
 	}, "\n"))
 	writeTestFile(t, dynamicPath, strings.Join([]string{
 		"language: fr",
-		"default_model: parakeet-tdt-0.6b-v3-q8_0",
+		"default_model: dynamic-model",
 		"log_level: debug",
 		"user_id: 99",
 		"crispasr_threads: 1",
@@ -145,7 +145,7 @@ func TestLoadPrecedence(t *testing.T) {
 		if cfg.LogLevel != "warn" || cfg.UserID != 5 || cfg.CrispasrThreads != 8 {
 			t.Fatalf("static values not loaded: %+v", cfg)
 		}
-		if cfg.Language != "fr" || cfg.DefaultModel != "parakeet-tdt-0.6b-v3-q8_0" {
+		if cfg.Language != "fr" || cfg.DefaultModel != "dynamic-model" {
 			t.Fatalf("dynamic values did not win: %+v", cfg)
 		}
 		if cfg.TelegramToken != "" {
@@ -157,7 +157,7 @@ func TestLoadPrecedence(t *testing.T) {
 		t.Setenv("LOG_LEVEL", "debug")
 		t.Setenv("USER_ID", "7")
 		t.Setenv("ASR_LANGUAGE", "it")
-		t.Setenv("ASR_DEFAULT_MODEL", "cohere-transcribe-q4_k")
+		t.Setenv("ASR_DEFAULT_MODEL", "env-model")
 		t.Setenv("CRISPASR_THREADS", "2")
 		t.Setenv("TELEGRAM_BOT_TOKEN", "from-env")
 
@@ -165,7 +165,7 @@ func TestLoadPrecedence(t *testing.T) {
 		if cfg.LogLevel != "warn" || cfg.UserID != 5 || cfg.CrispasrThreads != 8 {
 			t.Fatalf("env must not override static file: %+v", cfg)
 		}
-		if cfg.Language != "fr" || cfg.DefaultModel != "parakeet-tdt-0.6b-v3-q8_0" {
+		if cfg.Language != "fr" || cfg.DefaultModel != "dynamic-model" {
 			t.Fatalf("env must not override dynamic file: %+v", cfg)
 		}
 		if cfg.TelegramToken != "from-env" {
@@ -178,7 +178,7 @@ func TestLoadPrecedence(t *testing.T) {
 			t.Fatal(err)
 		}
 		cfg := Load()
-		if cfg.Language != "de" || cfg.DefaultModel != "cohere-transcribe-f16" {
+		if cfg.Language != "de" || cfg.DefaultModel != "legacy-model" {
 			t.Fatalf("legacy values not used: %+v", cfg)
 		}
 	})
@@ -189,7 +189,7 @@ func TestLoadPrecedence(t *testing.T) {
 		if cfg.Language != "" {
 			t.Fatalf("Language = %q, want empty", cfg.Language)
 		}
-		if cfg.DefaultModel != "cohere-transcribe-f16" {
+		if cfg.DefaultModel != "legacy-model" {
 			t.Fatalf("DefaultModel = %q, want legacy fallback", cfg.DefaultModel)
 		}
 	})
@@ -206,7 +206,7 @@ func TestSaveDynamicRoundTrip(t *testing.T) {
 	staticContent := "log_level: warn\nuser_id: 5\ncrispasr_threads: 3\n"
 	writeTestFile(t, staticPath, staticContent)
 
-	if err := SaveDynamic("it", "parakeet-tdt-0.6b-v3-q8_0"); err != nil {
+	if err := SaveDynamic("it", "saved-model"); err != nil {
 		t.Fatalf("SaveDynamic: %v", err)
 	}
 
@@ -223,7 +223,7 @@ func TestSaveDynamicRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(data)
-	for _, want := range []string{"language: it", "default_model: parakeet-tdt-0.6b-v3-q8_0"} {
+	for _, want := range []string{"language: it", "default_model: saved-model"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("state file does not contain %q:\n%s", want, text)
 		}
@@ -243,14 +243,14 @@ func TestSaveDynamicRoundTrip(t *testing.T) {
 	}
 
 	cfg := Load()
-	if cfg.Language != "it" || cfg.DefaultModel != "parakeet-tdt-0.6b-v3-q8_0" {
+	if cfg.Language != "it" || cfg.DefaultModel != "saved-model" {
 		t.Fatalf("round trip mismatch: %+v", cfg)
 	}
 	if cfg.LogLevel != "warn" || cfg.UserID != 5 || cfg.CrispasrThreads != 3 {
 		t.Fatalf("static values changed after SaveDynamic: %+v", cfg)
 	}
 
-	if err := SaveDynamic("", "parakeet-tdt-0.6b-v3-q8_0"); err != nil {
+	if err := SaveDynamic("", "saved-model"); err != nil {
 		t.Fatalf("SaveDynamic clear: %v", err)
 	}
 	if got := Load().Language; got != "" {

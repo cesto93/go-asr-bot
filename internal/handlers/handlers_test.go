@@ -20,6 +20,21 @@ import (
 
 var errBoom = errors.New("boom")
 
+const (
+	currentTestModel    = "test-current-model"
+	targetTestModel     = "test-target-model"
+	downloadedTestModel = "test-downloaded-model"
+)
+
+func registerTestModel(t *testing.T, name string) config.ModelVariant {
+	t.Helper()
+
+	v := config.ModelVariant{ModelFile: name + ".gguf", BaseURL: "https://example.com/models", Backend: "crispasr"}
+	config.RegisterModelVariant(name, v)
+	t.Cleanup(func() { config.UnregisterModelVariant(name) })
+	return v
+}
+
 type recordedCall struct {
 	method string
 	params url.Values
@@ -188,14 +203,14 @@ func TestHandleMessageCommands(t *testing.T) {
 	}{
 		{"start", "/start", "Hello!"},
 		{"help", "/help", "Available commands:"},
-		{"status", "/status", "Model: cohere-transcribe-f16"},
+		{"status", "/status", "Model: " + currentTestModel},
 		{"models", "/models", "Select an ASR model"},
 		{"unknown", "/nope", "Unknown command."},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			h, ft := newTestHandler(t, &recordingServer{model: "cohere-transcribe-f16"})
+			h, ft := newTestHandler(t, &recordingServer{model: currentTestModel})
 
 			if err := h.HandleMessage(commandMessage(tt.text)); err != nil {
 				t.Fatalf("HandleMessage: %v", err)
@@ -209,7 +224,7 @@ func TestHandleMessageCommands(t *testing.T) {
 }
 
 func TestHandleStatusMentionsUnavailableASR(t *testing.T) {
-	h, ft := newTestHandler(t, &recordingServer{model: "cohere-transcribe-f16"})
+	h, ft := newTestHandler(t, &recordingServer{model: currentTestModel})
 
 	if err := h.HandleMessage(commandMessage("/status")); err != nil {
 		t.Fatalf("HandleMessage: %v", err)
@@ -228,10 +243,10 @@ func TestHandleStatusMentionsUnavailableASR(t *testing.T) {
 }
 
 func TestHandleStatusListsDownloadedModels(t *testing.T) {
-	h, ft := newTestHandler(t, &recordingServer{model: "cohere-transcribe-f16"})
+	h, ft := newTestHandler(t, &recordingServer{model: currentTestModel})
 
-	const downloaded = "parakeet-tdt-0.6b-v3-q5_0"
-	v, _ := config.ModelVariantFor(downloaded)
+	const downloaded = downloadedTestModel
+	v := registerTestModel(t, downloaded)
 	dir := config.ModelsDir()
 	if err := os.MkdirAll(filepath.Join(dir, v.ModelFile), 0755); err != nil {
 		t.Fatal(err)
@@ -251,8 +266,8 @@ func TestHandleStatusListsDownloadedModels(t *testing.T) {
 }
 
 func TestHandleStatusShowsSwitchProgress(t *testing.T) {
-	const status = "cohere-transcribe-q8_0 (downloading, 3s, 12% of 900 MiB)"
-	h, ft := newTestHandler(t, &recordingServer{model: "cohere-transcribe-f16", status: status})
+	const status = targetTestModel + " (downloading, 3s, 12% of 900 MiB)"
+	h, ft := newTestHandler(t, &recordingServer{model: currentTestModel, status: status})
 
 	if err := h.HandleMessage(commandMessage("/status")); err != nil {
 		t.Fatalf("HandleMessage: %v", err)
@@ -266,7 +281,7 @@ func TestHandleStatusShowsSwitchProgress(t *testing.T) {
 
 func TestHandleSetLang(t *testing.T) {
 	t.Run("set", func(t *testing.T) {
-		srv := &recordingServer{model: "cohere-transcribe-f16"}
+		srv := &recordingServer{model: currentTestModel}
 		h, ft := newTestHandler(t, srv)
 
 		if err := h.HandleMessage(commandMessage("/setlang it")); err != nil {
@@ -282,7 +297,7 @@ func TestHandleSetLang(t *testing.T) {
 	})
 
 	t.Run("clear", func(t *testing.T) {
-		srv := &recordingServer{model: "cohere-transcribe-f16", lang: "it"}
+		srv := &recordingServer{model: currentTestModel, lang: "it"}
 		h, ft := newTestHandler(t, srv)
 
 		if err := h.HandleMessage(commandMessage("/setlang")); err != nil {
@@ -298,7 +313,7 @@ func TestHandleSetLang(t *testing.T) {
 	})
 
 	t.Run("server error", func(t *testing.T) {
-		srv := &recordingServer{model: "cohere-transcribe-f16", setLangErr: errBoom}
+		srv := &recordingServer{model: currentTestModel, setLangErr: errBoom}
 		h, ft := newTestHandler(t, srv)
 
 		if err := h.HandleMessage(commandMessage("/setlang it")); err != nil {
@@ -312,7 +327,7 @@ func TestHandleSetLang(t *testing.T) {
 }
 
 func TestHandleMessageTextEcho(t *testing.T) {
-	h, ft := newTestHandler(t, &recordingServer{model: "cohere-transcribe-f16"})
+	h, ft := newTestHandler(t, &recordingServer{model: currentTestModel})
 	msg := &tgbotapi.Message{
 		From: &tgbotapi.User{ID: 7},
 		Chat: &tgbotapi.Chat{ID: 42},
@@ -328,7 +343,7 @@ func TestHandleMessageTextEcho(t *testing.T) {
 }
 
 func TestHandleVoiceWithoutEngine(t *testing.T) {
-	h, ft := newTestHandler(t, &recordingServer{model: "cohere-transcribe-f16"})
+	h, ft := newTestHandler(t, &recordingServer{model: currentTestModel})
 	msg := &tgbotapi.Message{
 		From:  &tgbotapi.User{ID: 7},
 		Chat:  &tgbotapi.Chat{ID: 42},
@@ -345,8 +360,9 @@ func TestHandleVoiceWithoutEngine(t *testing.T) {
 }
 
 func TestHandleCallbackSelect(t *testing.T) {
-	const target = "parakeet-tdt-0.6b-v3-q5_0"
-	srv := &recordingServer{model: "cohere-transcribe-f16"}
+	const target = targetTestModel
+	registerTestModel(t, target)
+	srv := &recordingServer{model: currentTestModel}
 	h, ft := newTestHandler(t, srv)
 
 	if err := h.HandleCallback(callbackQuery(callbackModelSelect + target)); err != nil {
@@ -374,7 +390,8 @@ func TestHandleCallbackSelect(t *testing.T) {
 }
 
 func TestHandleCallbackSelectAlreadyActive(t *testing.T) {
-	const current = "cohere-transcribe-f16"
+	const current = currentTestModel
+	registerTestModel(t, current)
 	srv := &recordingServer{model: current}
 	h, ft := newTestHandler(t, srv)
 
@@ -391,8 +408,9 @@ func TestHandleCallbackSelectAlreadyActive(t *testing.T) {
 }
 
 func TestHandleCallbackSelectFailureRestoresMenu(t *testing.T) {
-	const target = "parakeet-tdt-0.6b-v3-q5_0"
-	srv := &recordingServer{model: "cohere-transcribe-f16", setModelErr: errBoom}
+	const target = targetTestModel
+	registerTestModel(t, target)
+	srv := &recordingServer{model: currentTestModel, setModelErr: errBoom}
 	h, ft := newTestHandler(t, srv)
 
 	if err := h.HandleCallback(callbackQuery(callbackModelSelect + target)); err != nil {
@@ -409,8 +427,9 @@ func TestHandleCallbackSelectFailureRestoresMenu(t *testing.T) {
 }
 
 func TestHandleCallbackSelectKeepsKeyboard(t *testing.T) {
-	const target = "parakeet-tdt-0.6b-v3-q5_0"
-	h, ft := newTestHandler(t, &recordingServer{model: "cohere-transcribe-f16"})
+	const target = targetTestModel
+	registerTestModel(t, target)
+	h, ft := newTestHandler(t, &recordingServer{model: currentTestModel})
 
 	if err := h.HandleCallback(callbackQuery(callbackModelSelect + target)); err != nil {
 		t.Fatalf("HandleCallback: %v", err)
@@ -427,9 +446,10 @@ func TestHandleCallbackSelectKeepsKeyboard(t *testing.T) {
 }
 
 func TestHandleCallbackSelectWhileSwitching(t *testing.T) {
-	const target = "parakeet-tdt-0.6b-v3-q5_0"
-	const status = "parakeet-tdt-0.6b-v3-q8_0 (loading, 12s)"
-	srv := &recordingServer{model: "cohere-transcribe-f16", status: status}
+	const target = targetTestModel
+	registerTestModel(t, target)
+	const status = targetTestModel + " (loading, 12s)"
+	srv := &recordingServer{model: currentTestModel, status: status}
 	h, ft := newTestHandler(t, srv)
 
 	if err := h.HandleCallback(callbackQuery(callbackModelSelect + target)); err != nil {
@@ -483,11 +503,12 @@ func TestHandleCallbackRefreshesMenuDuringSwitch(t *testing.T) {
 	menuRefreshInterval = 5 * time.Millisecond
 	defer func() { menuRefreshInterval = old }()
 
-	const target = "parakeet-tdt-0.6b-v3-q5_0"
-	const status = "parakeet-tdt-0.6b-v3-q8_0 (loading, 2s)"
+	const target = targetTestModel
+	registerTestModel(t, target)
+	const status = targetTestModel + " (loading, 2s)"
 
 	srv := &blockingServer{
-		model:        "cohere-transcribe-f16",
+		model:        currentTestModel,
 		switchStatus: status,
 		started:      make(chan struct{}),
 		release:      make(chan struct{}),
@@ -519,11 +540,12 @@ func TestHandleCallbackRefreshesMenuDuringSwitch(t *testing.T) {
 }
 
 func TestHandleCallbackKeepsMenuOnConcurrentSwitch(t *testing.T) {
-	const target = "parakeet-tdt-0.6b-v3-q5_0"
-	const status = "parakeet-tdt-0.6b-v3-q8_0 (loading, 4s)"
+	const target = targetTestModel
+	registerTestModel(t, target)
+	const status = targetTestModel + " (loading, 4s)"
 
 	srv := &blockingServer{
-		model:        "cohere-transcribe-f16",
+		model:        currentTestModel,
 		switchStatus: status,
 		started:      make(chan struct{}),
 		release:      make(chan struct{}),
@@ -554,7 +576,8 @@ func TestHandleCallbackKeepsMenuOnConcurrentSwitch(t *testing.T) {
 
 func TestHandleCallbackSendsNewMenuWhenEditFails(t *testing.T) {
 	t.Setenv("MODELS_DIR", t.TempDir())
-	srv := &recordingServer{model: "cohere-transcribe-f16"}
+	registerTestModel(t, targetTestModel)
+	srv := &recordingServer{model: currentTestModel}
 
 	f := &fakeTelegram{}
 	telegramSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -586,7 +609,7 @@ func TestHandleCallbackSendsNewMenuWhenEditFails(t *testing.T) {
 	f.bot = bot
 	h := &Handler{bot: bot, server: srv}
 
-	if err := h.HandleCallback(callbackQuery(callbackModelSelect + "parakeet-tdt-0.6b-v3-q5_0")); err != nil {
+	if err := h.HandleCallback(callbackQuery(callbackModelSelect + targetTestModel)); err != nil {
 		t.Fatalf("HandleCallback: %v", err)
 	}
 	sends := f.texts("sendMessage")
@@ -599,7 +622,7 @@ func TestHandleCallbackSendsNewMenuWhenEditFails(t *testing.T) {
 }
 
 func TestHandleCallbackUnknownModel(t *testing.T) {
-	h, ft := newTestHandler(t, &recordingServer{model: "cohere-transcribe-f16"})
+	h, ft := newTestHandler(t, &recordingServer{model: currentTestModel})
 
 	if err := h.HandleCallback(callbackQuery(callbackModelSelect + "nope")); err != nil {
 		t.Fatalf("HandleCallback: %v", err)
@@ -611,7 +634,7 @@ func TestHandleCallbackUnknownModel(t *testing.T) {
 }
 
 func TestHandleCallbackClose(t *testing.T) {
-	h, ft := newTestHandler(t, &recordingServer{model: "cohere-transcribe-f16"})
+	h, ft := newTestHandler(t, &recordingServer{model: currentTestModel})
 
 	if err := h.HandleCallback(callbackQuery(callbackModelClose)); err != nil {
 		t.Fatalf("HandleCallback: %v", err)
@@ -623,7 +646,7 @@ func TestHandleCallbackClose(t *testing.T) {
 }
 
 func TestHandleCallbackMenu(t *testing.T) {
-	h, ft := newTestHandler(t, &recordingServer{model: "cohere-transcribe-f16"})
+	h, ft := newTestHandler(t, &recordingServer{model: currentTestModel})
 
 	if err := h.HandleCallback(callbackQuery(callbackModelMenu)); err != nil {
 		t.Fatalf("HandleCallback: %v", err)
@@ -635,7 +658,7 @@ func TestHandleCallbackMenu(t *testing.T) {
 }
 
 func TestHandleCallbackUnknownAction(t *testing.T) {
-	h, ft := newTestHandler(t, &recordingServer{model: "cohere-transcribe-f16"})
+	h, ft := newTestHandler(t, &recordingServer{model: currentTestModel})
 
 	if err := h.HandleCallback(callbackQuery("nope")); err != nil {
 		t.Fatalf("HandleCallback: %v", err)
@@ -709,8 +732,8 @@ func TestDownloadedModels(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("MODELS_DIR", dir)
 
-	const variant = "parakeet-tdt-0.6b-v3-q5_0"
-	v, _ := config.ModelVariantFor(variant)
+	const variant = downloadedTestModel
+	v := registerTestModel(t, variant)
 	if err := os.MkdirAll(filepath.Join(dir, v.ModelFile), 0755); err != nil {
 		t.Fatal(err)
 	}
