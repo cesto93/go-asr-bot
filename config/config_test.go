@@ -102,8 +102,8 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.Language != "" {
 		t.Errorf("Language = %q, want empty", cfg.Language)
 	}
-	if cfg.DefaultModel != "parakeet-tdt-0.6b-v3-q4_k" {
-		t.Errorf("DefaultModel = %q", cfg.DefaultModel)
+	if cfg.DefaultModel != defaultModelVariant {
+		t.Errorf("DefaultModel = %q, want %q", cfg.DefaultModel, defaultModelVariant)
 	}
 	if cfg.CrispasrThreads != 4 {
 		t.Errorf("CrispasrThreads = %d, want 4", cfg.CrispasrThreads)

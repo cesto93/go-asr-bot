@@ -82,8 +82,8 @@ func TestMessageType(t *testing.T) {
 }
 
 func TestCurrentModelAndLanguage(t *testing.T) {
-	b := &Bot{modelName: "parakeet-tdt-0.6b-v3-q4_k", cfg: &config.Config{Language: "it"}}
-	if got := b.CurrentModel(); got != "parakeet-tdt-0.6b-v3-q4_k" {
+	b := &Bot{modelName: "test-current-model", cfg: &config.Config{Language: "it"}}
+	if got := b.CurrentModel(); got != "test-current-model" {
 		t.Fatalf("CurrentModel() = %q", got)
 	}
 	if got := b.CurrentLanguage(); got != "it" {
@@ -105,18 +105,23 @@ func TestSetModelRejectsUnknownModel(t *testing.T) {
 }
 
 func TestSetModelSingleFlight(t *testing.T) {
+	const name = "test-singleflight-model"
+	registerVariant(t, name, "model")
+
 	b := &Bot{}
 	b.switchMu.Lock()
 	defer b.switchMu.Unlock()
 
-	err := b.SetModel("parakeet-tdt-0.6b-v3-q4_k")
+	err := b.SetModel(name)
 	if err == nil || !strings.Contains(err.Error(), "already in progress") {
 		t.Fatalf("SetModel() error = %v", err)
 	}
 }
 
 func TestSetModelNoopWhenActive(t *testing.T) {
-	const name = "parakeet-tdt-0.6b-v3-q4_k"
+	const name = "test-active-model"
+	registerVariant(t, name, "model")
+
 	b := &Bot{modelName: name, engine: &stubEngine{}}
 
 	if err := b.SetModel(name); err != nil {
@@ -133,7 +138,7 @@ func TestSetLanguageUpdatesEngineAndPersists(t *testing.T) {
 	t.Setenv("DYNAMIC_CONFIG_PATH", statePath)
 
 	engine := &stubEngine{}
-	b := &Bot{cfg: &config.Config{LogLevel: "info", DefaultModel: "parakeet-tdt-0.6b-v3-q4_k"}, engine: engine}
+	b := &Bot{cfg: &config.Config{LogLevel: "info", DefaultModel: "test-model"}, engine: engine}
 
 	if err := b.SetLanguage("it"); err != nil {
 		t.Fatalf("SetLanguage: %v", err)

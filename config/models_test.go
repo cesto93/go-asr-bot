@@ -47,6 +47,9 @@ func TestModelVariantsAreConsistent(t *testing.T) {
 	if len(ModelVariantsSnapshot()) == 0 {
 		t.Fatal("no model variants defined")
 	}
+	if _, ok := ModelVariantFor(defaultModelVariant); !ok {
+		t.Errorf("default model variant %q is not registered", defaultModelVariant)
+	}
 	for name, v := range ModelVariantsSnapshot() {
 		if v.ModelFile == "" {
 			t.Errorf("%s: empty ModelFile", name)
@@ -78,6 +81,11 @@ func TestLoadModelsFromConfig(t *testing.T) {
 	const name = "test-config-model"
 	t.Cleanup(func() { UnregisterModelVariant(name) })
 
+	before := ModelVariantsSnapshot()
+	if len(before) == 0 {
+		t.Fatal("no model variants defined before loading config")
+	}
+
 	writeConfig(t, `
 models:
   test-config-model:
@@ -101,8 +109,10 @@ models:
 	if v.Backend != "crispasr" {
 		t.Fatalf("Backend = %q", v.Backend)
 	}
-	if _, ok := ModelVariantFor("parakeet-tdt-0.6b-v3-q4_k"); !ok {
-		t.Fatal("built-in variant disappeared after loading config")
+	for name := range before {
+		if _, ok := ModelVariantFor(name); !ok {
+			t.Fatalf("variant %q disappeared after loading config", name)
+		}
 	}
 
 	writeConfig(t, `

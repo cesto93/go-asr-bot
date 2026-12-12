@@ -21,7 +21,7 @@ TELEGRAM_BOT_TOKEN=your_token CGO_ENABLED=1 go run .
 Configuration is split into two YAML files plus environment variables:
 
 - **Static** (`config.yaml`, default `/opt/go-asr-bot/config.yaml`, `CONFIG_PATH`): delivered via GitOps and never written by the bot. Holds `log_level` (default `info`), `user_id` (default `0` = allow all), `crispasr_threads` (default `4`) and the `models` registry.
-- **Dynamic** (`state.yaml`, default next to the static file, `DYNAMIC_CONFIG_PATH`): written by the bot when the language or model is changed from Telegram. Holds `language` (default none) and `default_model` (default `parakeet-tdt-0.6b-v3-q4_k`). Do not deliver it via GitOps.
+- **Dynamic** (`state.yaml`, default next to the static file, `DYNAMIC_CONFIG_PATH`): written by the bot when the language or model is changed from Telegram. Holds `language` (default none) and `default_model` (default `cohere-transcribe-2-q4_k`). Do not deliver it via GitOps.
 - **Environment only**: `TELEGRAM_BOT_TOKEN` (required; never read from or written to any file), `MODELS_DIR` (default `/opt/go-asr-bot/models`) and the two path variables above.
 
 Precedence is built-in defaults < static file < dynamic file. There are no config CLI flags; the two files (plus the token env var) are the only configuration source. The legacy env vars `LOG_LEVEL`, `USER_ID`, `CRISPASR_THREADS`, `ASR_LANGUAGE` and `ASR_DEFAULT_MODEL` no longer override file values (a warning is logged if they are set).
@@ -72,11 +72,10 @@ is truncated is downloaded again automatically before the load is retried.
 
 The built-in variants (all can be overridden or extended from `config.yaml`):
 
-- `cohere-transcribe-2-q4_k`
+- `cohere-transcribe-2-q4_k` (default)
 - `cohere-transcribe-2-q8_0`
 - `cohere-transcribe-2-nano-q4_k`
 - `cohere-transcribe-2-nano-q8_0`
-- `parakeet-tdt-0.6b-v3-q4_k` (default)
 
 Models are downloaded on demand when selected in `/models`; the default model is
 downloaded at startup when missing.

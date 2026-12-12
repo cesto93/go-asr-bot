@@ -718,10 +718,9 @@ func TestFindGGUF(t *testing.T) {
 }
 
 func TestModelVariantName(t *testing.T) {
-	const variant = "parakeet-tdt-0.6b-v3-q4_k"
-	v, _ := config.ModelVariantFor(variant)
-	if got := modelVariantName(v.ModelFile); got != variant {
-		t.Fatalf("modelVariantName() = %q, want %q", got, variant)
+	v := registerTestModel(t, currentTestModel)
+	if got := modelVariantName(v.ModelFile); got != currentTestModel {
+		t.Fatalf("modelVariantName() = %q, want %q", got, currentTestModel)
 	}
 	if got := modelVariantName("unknown.gguf"); got != "" {
 		t.Fatalf("modelVariantName(unknown) = %q, want empty", got)

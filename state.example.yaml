@@ -6,4 +6,4 @@
 # not be delivered by GitOps.
 
 language: ""
-default_model: parakeet-tdt-0.6b-v3-q4_k
+default_model: cohere-transcribe-2-q4_k

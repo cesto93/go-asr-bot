@@ -17,7 +17,7 @@ import (
 
 const DataDir = "/opt/go-asr-bot"
 
-const defaultModelVariant = "parakeet-tdt-0.6b-v3-q4_k"
+const defaultModelVariant = "cohere-transcribe-2-q4_k"
 
 func StaticConfigPath() string {
 	if p := os.Getenv("CONFIG_PATH"); p != "" {

@@ -48,11 +48,6 @@ var defaultModelVariants = map[string]ModelVariant{
 		BaseURL:   "https://huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF/resolve/main",
 		Backend:   "crispasr",
 	},
-	"parakeet-tdt-0.6b-v3-q4_k": {
-		ModelFile: "parakeet-tdt-0.6b-v3-q4_k.gguf",
-		BaseURL:   "https://huggingface.co/cstr/parakeet-tdt-0.6b-v3-GGUF/resolve/main",
-		Backend:   "crispasr",
-	},
 }
 
 var (
