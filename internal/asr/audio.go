@@ -7,11 +7,7 @@ import (
 
 var crispASRLoad func(path string) ([]float32, error)
 
-func AudioToPCM(audioPath string, _ int) ([]float32, error) {
-	return crispASRLoad(audioPath)
-}
-
-func AudioToPCMBytes(data []byte, _ int) ([]float32, error) {
+func AudioToPCMBytes(data []byte) ([]float32, error) {
 	f, err := os.CreateTemp("", "asr-*.opus")
 	if err != nil {
 		return nil, fmt.Errorf("create temp file: %w", err)

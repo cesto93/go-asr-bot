@@ -47,9 +47,6 @@ func TestStaticConfigPath(t *testing.T) {
 		if got := StaticConfigPath(); got != "/tmp/custom/config.yaml" {
 			t.Fatalf("StaticConfigPath() = %q", got)
 		}
-		if got := ConfigPath(); got != "/tmp/custom/config.yaml" {
-			t.Fatalf("ConfigPath() = %q", got)
-		}
 	})
 
 	t.Run("default", func(t *testing.T) {
@@ -111,8 +108,8 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.CrispasrThreads != 4 {
 		t.Errorf("CrispasrThreads = %d, want 4", cfg.CrispasrThreads)
 	}
-	if cfg.ModelsDir != "/tmp/test-models" {
-		t.Errorf("ModelsDir = %q, want /tmp/test-models", cfg.ModelsDir)
+	if got := ModelsDir(); got != "/tmp/test-models" {
+		t.Errorf("ModelsDir() = %q, want /tmp/test-models", got)
 	}
 	if cfg.Debug() {
 		t.Error("Debug() = true, want false")

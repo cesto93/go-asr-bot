@@ -18,10 +18,10 @@ const defaultBackend = "crispasr"
 // mmproj sidecar, the base URL the files are published under and the backend
 // that loads it.
 type ModelVariant struct {
-	ModelFile  string `yaml:"model_file" mapstructure:"model_file"`
-	MMProjFile string `yaml:"mmproj_file,omitempty" mapstructure:"mmproj_file"`
-	BaseURL    string `yaml:"base_url" mapstructure:"base_url"`
-	Backend    string `yaml:"backend" mapstructure:"backend"`
+	ModelFile  string `yaml:"model_file"`
+	MMProjFile string `yaml:"mmproj_file,omitempty"`
+	BaseURL    string `yaml:"base_url"`
+	Backend    string `yaml:"backend"`
 }
 
 // defaultModelVariants are the variants compiled into the binary. Entries

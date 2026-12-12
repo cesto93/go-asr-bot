@@ -21,11 +21,9 @@ type stubEngine struct {
 	lang string
 }
 
-func (e *stubEngine) Init() error                                      { return nil }
 func (e *stubEngine) Close()                                           {}
 func (e *stubEngine) Transcribe([]float32) (string, error)             { return "", nil }
 func (e *stubEngine) TranscribeLang([]float32, string) (string, error) { return "", nil }
-func (e *stubEngine) SampleRate() int                                  { return 16000 }
 func (e *stubEngine) SetLanguage(lang string)                          { e.lang = lang }
 
 func unsetenv(t *testing.T, keys ...string) {

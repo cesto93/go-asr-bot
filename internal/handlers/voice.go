@@ -22,7 +22,7 @@ func (h *Handler) handleVoice(msg *tgbotapi.Message) error {
 		return fmt.Errorf("download voice: %w", err)
 	}
 
-	pcm, err := asr.AudioToPCMBytes(oggData, engine.SampleRate())
+	pcm, err := asr.AudioToPCMBytes(oggData)
 	if err != nil {
 		return fmt.Errorf("convert audio: %w", err)
 	}

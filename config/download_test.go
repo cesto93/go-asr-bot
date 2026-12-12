@@ -60,7 +60,7 @@ func TestDownloadFileAbortsWhenStalled(t *testing.T) {
 	dest := filepath.Join(t.TempDir(), "stalled.gguf")
 
 	start := time.Now()
-	err := downloadFileWithProgress(srv.URL, dest, nil)
+	err := downloadFileWithProgressCtx(context.Background(), srv.URL, dest, nil)
 	if err == nil {
 		t.Fatal("expected stalled download to fail")
 	}
@@ -123,7 +123,7 @@ func TestDownloadModelToSkipsExistingFiles(t *testing.T) {
 	}
 }
 
-func TestDownloadModelWithProgress(t *testing.T) {
+func TestDownloadModelWithProgressCtx(t *testing.T) {
 	const body = "progress-body"
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -139,12 +139,12 @@ func TestDownloadModelWithProgress(t *testing.T) {
 
 	var total int64
 	var last int64
-	err := DownloadModelWithProgress(variant, func(written, size int64) {
+	err := DownloadModelWithProgressCtx(context.Background(), variant, func(written, size int64) {
 		last = written
 		total = size
 	})
 	if err != nil {
-		t.Fatalf("DownloadModelWithProgress: %v", err)
+		t.Fatalf("DownloadModelWithProgressCtx: %v", err)
 	}
 	if total != int64(len(body)) {
 		t.Fatalf("reported total = %d, want %d", total, len(body))
@@ -154,7 +154,7 @@ func TestDownloadModelWithProgress(t *testing.T) {
 	}
 }
 
-func TestRepairModel(t *testing.T) {
+func TestRepairModelCtx(t *testing.T) {
 	const body = "complete-model"
 	const variant = "test-repair"
 	const file = "repair.gguf"
@@ -185,9 +185,9 @@ func TestRepairModel(t *testing.T) {
 		if err := os.WriteFile(path, []byte(body), 0644); err != nil {
 			t.Fatal(err)
 		}
-		repaired, err := RepairModel(variant, nil)
+		repaired, err := RepairModelCtx(context.Background(), variant, nil)
 		if err != nil {
-			t.Fatalf("RepairModel: %v", err)
+			t.Fatalf("RepairModelCtx: %v", err)
 		}
 		if repaired {
 			t.Fatal("RepairModel re-downloaded a complete model")
@@ -198,9 +198,9 @@ func TestRepairModel(t *testing.T) {
 		if err := os.WriteFile(path, []byte("trunc"), 0644); err != nil {
 			t.Fatal(err)
 		}
-		repaired, err := RepairModel(variant, nil)
+		repaired, err := RepairModelCtx(context.Background(), variant, nil)
 		if err != nil {
-			t.Fatalf("RepairModel: %v", err)
+			t.Fatalf("RepairModelCtx: %v", err)
 		}
 		if !repaired {
 			t.Fatal("RepairModel did not repair a truncated model")
@@ -219,9 +219,9 @@ func TestRepairModel(t *testing.T) {
 		if err := os.WriteFile(path, []byte("offline"), 0644); err != nil {
 			t.Fatal(err)
 		}
-		repaired, err := RepairModel(variant, nil)
+		repaired, err := RepairModelCtx(context.Background(), variant, nil)
 		if err != nil {
-			t.Fatalf("RepairModel: %v", err)
+			t.Fatalf("RepairModelCtx: %v", err)
 		}
 		if repaired {
 			t.Fatal("RepairModel re-downloaded while offline")
@@ -313,7 +313,7 @@ func TestDownloadFileRejectsBadStatus(t *testing.T) {
 	defer srv.Close()
 
 	dest := filepath.Join(t.TempDir(), "missing.gguf")
-	err := downloadFileWithProgress(srv.URL, dest, nil)
+	err := downloadFileWithProgressCtx(context.Background(), srv.URL, dest, nil)
 	if err == nil {
 		t.Fatal("expected error for non-200 response")
 	}
@@ -333,7 +333,7 @@ func TestDownloadFileRejectsIncompleteBody(t *testing.T) {
 	defer srv.Close()
 
 	dest := filepath.Join(t.TempDir(), "short.gguf")
-	if err := downloadFileWithProgress(srv.URL, dest, nil); err == nil {
+	if err := downloadFileWithProgressCtx(context.Background(), srv.URL, dest, nil); err == nil {
 		t.Fatal("expected error for incomplete body")
 	}
 	if _, err := os.Stat(dest + ".part"); !os.IsNotExist(err) {

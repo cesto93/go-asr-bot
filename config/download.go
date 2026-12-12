@@ -45,15 +45,10 @@ func DownloadModel(variant string) error {
 	return DownloadModelTo(variant, ModelsDir())
 }
 
-// DownloadModelWithProgress downloads the variant into the configured models
-// directory, reporting progress while the bytes arrive.
-func DownloadModelWithProgress(variant string, progress DownloadProgress) error {
-	return downloadModelTo(variant, ModelsDir(), progress)
-}
-
-// DownloadModelWithProgressCtx is DownloadModelWithProgress with a caller
-// deadline: the request is cancelled when ctx expires, so a model switch
-// with an overall timeout cannot hang forever on a stalled host.
+// DownloadModelWithProgressCtx downloads the variant into the configured
+// models directory, reporting progress while the bytes arrive. The request
+// is cancelled when ctx expires, so a model switch with an overall timeout
+// cannot hang forever on a stalled host.
 func DownloadModelWithProgressCtx(ctx context.Context, variant string, progress DownloadProgress) error {
 	return downloadModelToCtx(ctx, variant, ModelsDir(), progress)
 }
@@ -131,10 +126,6 @@ func (d *downloadReader) Read(p []byte) (int, error) {
 		}
 	}
 	return n, err
-}
-
-func downloadFileWithProgress(url, dest string, progress DownloadProgress) error {
-	return downloadFileWithProgressCtx(context.Background(), url, dest, progress)
 }
 
 func downloadFileWithProgressCtx(parent context.Context, url, dest string, progress DownloadProgress) error {
@@ -247,19 +238,15 @@ func remoteFileSize(url string) (int64, error) {
 	return resp.ContentLength, nil
 }
 
-// RepairModel re-downloads the variant when one of its local files is missing
-// or does not match the size advertised by the host. It reports whether a
-// re-download was attempted.
+// RepairModelCtx re-downloads the variant when one of its local files is
+// missing or does not match the size advertised by the host, under the
+// caller's deadline for the re-download. It reports whether a re-download
+// was attempted.
 //
 // A model file from an older release could be left truncated by an interrupted
 // download that wrote straight to the final path; such a file is never picked
 // up again by downloadModelTo because it already exists, so the model fails to
-// load on every attempt. RepairModel is the escape hatch for that case.
-func RepairModel(variant string, progress DownloadProgress) (bool, error) {
-	return RepairModelCtx(context.Background(), variant, progress)
-}
-
-// RepairModelCtx is RepairModel with a caller deadline for the re-download.
+// load on every attempt. RepairModelCtx is the escape hatch for that case.
 func RepairModelCtx(ctx context.Context, variant string, progress DownloadProgress) (bool, error) {
 	v, ok := ModelVariantFor(variant)
 	if !ok {

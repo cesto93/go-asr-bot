@@ -17,8 +17,6 @@ void             crispasr_session_close(CrispasrSession* s);
 crispasr_session_result* crispasr_session_transcribe(CrispasrSession* s, const float* pcm, int n_samples);
 int          crispasr_session_result_n_segments(crispasr_session_result* r);
 const char*  crispasr_session_result_segment_text(crispasr_session_result* r, int i);
-long long    crispasr_session_result_segment_t0(crispasr_session_result* r, int i);
-long long    crispasr_session_result_segment_t1(crispasr_session_result* r, int i);
 void         crispasr_session_result_free(crispasr_session_result* r);
 
 int crispasr_session_set_max_new_tokens(CrispasrSession* s, int max_new_tokens);
@@ -86,15 +84,6 @@ func (e *crispasrEngine) warmup() {
 	slog.Info("crispasr warmup done", "elapsed", time.Since(start).Round(time.Millisecond))
 }
 
-func (e *crispasrEngine) Init() error {
-	e.mu.RLock()
-	defer e.mu.RUnlock()
-	if e.session == nil {
-		return fmt.Errorf("crispasr engine not created")
-	}
-	return nil
-}
-
 func (e *crispasrEngine) Close() {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -113,10 +102,6 @@ func (e *crispasrEngine) SetLanguage(lang string) {
 		C.crispasr_session_set_source_language(e.session, clang)
 		C.free(unsafe.Pointer(clang))
 	}
-}
-
-func (e *crispasrEngine) SampleRate() int {
-	return 16000
 }
 
 func (e *crispasrEngine) Transcribe(pcm []float32) (string, error) {

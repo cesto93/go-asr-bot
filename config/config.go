@@ -26,11 +26,6 @@ func StaticConfigPath() string {
 	return DataDir + "/config.yaml"
 }
 
-// ConfigPath is the legacy name for the static config path.
-func ConfigPath() string {
-	return StaticConfigPath()
-}
-
 func DynamicConfigPath() string {
 	if p := os.Getenv("DYNAMIC_CONFIG_PATH"); p != "" {
 		return p
@@ -67,12 +62,7 @@ type Config struct {
 	// DefaultModel is the model variant loaded at startup
 	DefaultModel string
 
-	// Models is the effective model registry: the built-in variants merged
-	// with the "models" section of the static config file.
-	Models map[string]ModelVariant
-
 	CrispasrThreads int
-	ModelsDir       string
 }
 
 type staticConfigFile struct {
@@ -147,7 +137,6 @@ func Load() *Config {
 		Language:        "",
 		DefaultModel:    defaultModelVariant,
 		CrispasrThreads: 4,
-		ModelsDir:       ModelsDir(),
 	}
 
 	if static.LogLevel != nil {
@@ -176,7 +165,6 @@ func Load() *Config {
 	}
 
 	LoadModels()
-	cfg.Models = ModelVariantsSnapshot()
 
 	return cfg
 }

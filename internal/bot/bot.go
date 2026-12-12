@@ -224,7 +224,7 @@ func (b *Bot) SetModel(name string) error {
 	} else {
 		// Validate truncated files before loading: a corrupt GGUF can hang
 		// crispasr_session_open instead of returning an error, which would
-		// hold switchMu forever. RepairModel HEADs the host and re-downloads
+		// hold switchMu forever. RepairModelCtx HEADs the host and re-downloads
 		// on size mismatch; offline it keeps the local file and load proceeds.
 		b.setStage(stagePreparing)
 		if repaired, rerr := config.RepairModelCtx(ctx, name, b.setDownloadProgress); rerr != nil {
@@ -553,12 +553,6 @@ func (b *Bot) handleCallback(cq *tgbotapi.CallbackQuery) {
 	if !b.authorized(cq.From.ID) {
 		b.api.Request(tgbotapi.NewCallback(cq.ID, "Not authorized"))
 		return
-	}
-
-	// Telegram-visible receipt: without container logs this is the only
-	// proof the callback handler ran. Remove once delivery is confirmed.
-	if cq.Message != nil && b.api != nil {
-		b.api.Send(tgbotapi.NewMessage(cq.Message.Chat.ID, "got callback: "+cq.Data))
 	}
 
 	slog.Info("callback received", "user", cq.From.UserName, "data", cq.Data)
