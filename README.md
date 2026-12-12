@@ -72,12 +72,10 @@ is truncated is downloaded again automatically before the load is retried.
 
 The built-in variants (all can be overridden or extended from `config.yaml`):
 
-- `cohere-transcribe-f16`
-- `cohere-transcribe-q8_0`
-- `cohere-transcribe-q4_k`
-- `parakeet-tdt-0.6b-v3`
-- `parakeet-tdt-0.6b-v3-q8_0`
-- `parakeet-tdt-0.6b-v3-q5_0`
+- `cohere-transcribe-2-q4_k`
+- `cohere-transcribe-2-q8_0`
+- `cohere-transcribe-2-nano-q4_k`
+- `cohere-transcribe-2-nano-q8_0`
 - `parakeet-tdt-0.6b-v3-q4_k` (default)
 
 Models are downloaded on demand when selected in `/models`; the default model is

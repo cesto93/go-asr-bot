@@ -28,6 +28,26 @@ type ModelVariant struct {
 // under "models" in config.yaml are merged on top of them, so a model listed
 // only in the config file is available without rebuilding the bot.
 var defaultModelVariants = map[string]ModelVariant{
+	"cohere-transcribe-2-q4_k": {
+		ModelFile: "cohere-transcribe-2-q4_k.gguf",
+		BaseURL:   "https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF/resolve/main",
+		Backend:   "crispasr",
+	},
+	"cohere-transcribe-2-q8_0": {
+		ModelFile: "cohere-transcribe-2-q8_0.gguf",
+		BaseURL:   "https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF/resolve/main",
+		Backend:   "crispasr",
+	},
+	"cohere-transcribe-2-nano-q4_k": {
+		ModelFile: "cohere-transcribe-2-nano-q4_k.gguf",
+		BaseURL:   "https://huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF/resolve/main",
+		Backend:   "crispasr",
+	},
+	"cohere-transcribe-2-nano-q8_0": {
+		ModelFile: "cohere-transcribe-2-nano-q8_0.gguf",
+		BaseURL:   "https://huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF/resolve/main",
+		Backend:   "crispasr",
+	},
 	"parakeet-tdt-0.6b-v3-q4_k": {
 		ModelFile: "parakeet-tdt-0.6b-v3-q4_k.gguf",
 		BaseURL:   "https://huggingface.co/cstr/parakeet-tdt-0.6b-v3-GGUF/resolve/main",

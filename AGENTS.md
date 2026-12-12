@@ -162,6 +162,14 @@ Each model variant lives in its own subdirectory named after the model `.gguf` f
 
 ```
 /opt/go-asr-bot/models/
+├── cohere-transcribe-2-q4_k.gguf/
+│   └── cohere-transcribe-2-q4_k.gguf
+├── cohere-transcribe-2-q8_0.gguf/
+│   └── cohere-transcribe-2-q8_0.gguf
+├── cohere-transcribe-2-nano-q4_k.gguf/
+│   └── cohere-transcribe-2-nano-q4_k.gguf
+├── cohere-transcribe-2-nano-q8_0.gguf/
+│   └── cohere-transcribe-2-nano-q8_0.gguf
 ├── cohere-transcribe-q8_0.gguf/
 │   └── cohere-transcribe-q8_0.gguf
 ├── cohere-transcribe-q4_k.gguf/
