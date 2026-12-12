@@ -128,11 +128,14 @@ func TestSetModelNoopWhenActive(t *testing.T) {
 
 func TestSetLanguageUpdatesEngineAndPersists(t *testing.T) {
 	unsetenv(t, "ASR_LANGUAGE", "LOG_LEVEL", "USER_ID", "ASR_DEFAULT_MODEL", "CRISPASR_THREADS", "TELEGRAM_BOT_TOKEN")
-	path := filepath.Join(t.TempDir(), "config.yaml")
-	t.Setenv("CONFIG_PATH", path)
+	dir := t.TempDir()
+	staticPath := filepath.Join(dir, "config.yaml")
+	statePath := filepath.Join(dir, "state.yaml")
+	t.Setenv("CONFIG_PATH", staticPath)
+	t.Setenv("DYNAMIC_CONFIG_PATH", statePath)
 
 	engine := &stubEngine{}
-	b := &Bot{cfg: &config.Config{LogLevel: "info"}, engine: engine}
+	b := &Bot{cfg: &config.Config{LogLevel: "info", DefaultModel: "parakeet-tdt-0.6b-v3-q4_k"}, engine: engine}
 
 	if err := b.SetLanguage("it"); err != nil {
 		t.Fatalf("SetLanguage: %v", err)
@@ -144,12 +147,15 @@ func TestSetLanguageUpdatesEngineAndPersists(t *testing.T) {
 		t.Fatalf("CurrentLanguage() = %q", b.CurrentLanguage())
 	}
 
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(statePath)
 	if err != nil {
-		t.Fatalf("read saved config: %v", err)
+		t.Fatalf("read saved state file: %v", err)
 	}
 	if !strings.Contains(string(data), "language: it") {
-		t.Fatalf("saved config does not contain language: %s", data)
+		t.Fatalf("state file does not contain language: %s", data)
+	}
+	if _, err := os.Stat(staticPath); !os.IsNotExist(err) {
+		t.Fatalf("static file must not be written by SetLanguage, stat err = %v", err)
 	}
 }
 
@@ -164,12 +170,17 @@ func TestSetLanguageWithoutConfig(t *testing.T) {
 func TestReloadUpdatesConfigAndEngine(t *testing.T) {
 	unsetenv(t, "ASR_LANGUAGE", "LOG_LEVEL", "USER_ID", "ASR_DEFAULT_MODEL", "CRISPASR_THREADS", "TELEGRAM_BOT_TOKEN")
 
-	path := filepath.Join(t.TempDir(), "config.yaml")
-	yaml := "user_id: 99\nlanguage: de\n"
-	if err := os.WriteFile(path, []byte(yaml), 0600); err != nil {
+	dir := t.TempDir()
+	staticPath := filepath.Join(dir, "config.yaml")
+	statePath := filepath.Join(dir, "state.yaml")
+	if err := os.WriteFile(staticPath, []byte("user_id: 99\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("CONFIG_PATH", path)
+	if err := os.WriteFile(statePath, []byte("language: de\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CONFIG_PATH", staticPath)
+	t.Setenv("DYNAMIC_CONFIG_PATH", statePath)
 
 	engine := &stubEngine{}
 	b := &Bot{cfg: &config.Config{}, engine: engine}
@@ -184,6 +195,17 @@ func TestReloadUpdatesConfigAndEngine(t *testing.T) {
 	}
 	if engine.lang != "de" {
 		t.Fatalf("engine language = %q, want de", engine.lang)
+	}
+
+	if err := os.WriteFile(statePath, []byte("language: \"\"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	b.Reload()
+	if got := b.CurrentLanguage(); got != "" {
+		t.Fatalf("CurrentLanguage() after clear = %q, want empty", got)
+	}
+	if engine.lang != "" {
+		t.Fatalf("engine language after clear = %q, want empty", engine.lang)
 	}
 }
 
@@ -222,6 +244,7 @@ func writeModelFile(t *testing.T, v config.ModelVariant, body string) string {
 }
 
 func TestSetModelTracksSwitchState(t *testing.T) {
+	unsetenv(t, "DYNAMIC_CONFIG_PATH")
 	t.Setenv("MODELS_DIR", t.TempDir())
 	t.Setenv("CONFIG_PATH", filepath.Join(t.TempDir(), "config.yaml"))
 
@@ -270,6 +293,7 @@ func TestSetModelTracksSwitchState(t *testing.T) {
 }
 
 func TestSetModelRestoresPreviousOnLoadFailure(t *testing.T) {
+	unsetenv(t, "DYNAMIC_CONFIG_PATH")
 	t.Setenv("MODELS_DIR", t.TempDir())
 	t.Setenv("CONFIG_PATH", filepath.Join(t.TempDir(), "config.yaml"))
 
@@ -306,6 +330,7 @@ func TestLoadWithTimeoutFreesSwitch(t *testing.T) {
 	switchLoadTimeout = 50 * time.Millisecond
 	defer func() { switchLoadTimeout = old }()
 
+	unsetenv(t, "DYNAMIC_CONFIG_PATH")
 	t.Setenv("MODELS_DIR", t.TempDir())
 	t.Setenv("CONFIG_PATH", filepath.Join(t.TempDir(), "config.yaml"))
 
@@ -347,6 +372,7 @@ func TestLoadWithTimeoutFreesSwitch(t *testing.T) {
 }
 
 func TestSetModelRedownloadsTruncatedModel(t *testing.T) {
+	unsetenv(t, "DYNAMIC_CONFIG_PATH")
 	t.Setenv("MODELS_DIR", t.TempDir())
 	t.Setenv("CONFIG_PATH", filepath.Join(t.TempDir(), "config.yaml"))
 

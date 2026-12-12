@@ -1,0 +1,9 @@
+# Example dynamic go-asr-bot state.
+# Written by the bot when the language (/setlang) or model (/models) is
+# changed from Telegram. Normally there is no need to create this file by
+# hand: the bot creates it on the first change. It lives next to the static
+# config.yaml by default (state.yaml), or at DYNAMIC_CONFIG_PATH, and must
+# not be delivered by GitOps.
+
+language: ""
+default_model: parakeet-tdt-0.6b-v3-q4_k

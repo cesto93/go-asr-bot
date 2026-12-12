@@ -130,7 +130,7 @@ func NewWithoutASR(cfg *config.Config) (*Bot, error) {
 
 func (b *Bot) Reload() {
 	cfg := config.Load()
-	slog.Info("reloading config", "path", config.ConfigPath())
+	slog.Info("reloading config", "static_path", config.StaticConfigPath(), "dynamic_path", config.DynamicConfigPath())
 
 	b.mu.Lock()
 	b.cfg = cfg
@@ -138,7 +138,7 @@ func (b *Bot) Reload() {
 	engine := b.engine
 	b.mu.Unlock()
 
-	if cfg.Language != "" && engine != nil {
+	if engine != nil {
 		engine.SetLanguage(cfg.Language)
 		slog.Info("updated language", "lang", cfg.Language)
 	}
@@ -172,7 +172,7 @@ func (b *Bot) SetLanguage(lang string) error {
 		return fmt.Errorf("config not loaded")
 	}
 	cfg.Language = lang
-	return config.Save(cfg)
+	return config.SaveDynamic(lang, cfg.DefaultModel)
 }
 
 func (b *Bot) hasEngine() bool {
@@ -281,7 +281,7 @@ func (b *Bot) SetModel(name string) error {
 
 	b.setStage(stageSaving)
 	cfg.DefaultModel = name
-	if err := config.Save(cfg); err != nil {
+	if err := config.SaveDynamic(cfg.Language, name); err != nil {
 		slog.Error("failed to persist model, active but not saved as default", "model", name, "err", err)
 	}
 

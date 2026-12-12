@@ -116,15 +116,16 @@ func UnregisterModelVariant(name string) {
 	delete(modelVariants, name)
 }
 
-// LoadModels merges the "models" section of the config file into the model
-// registry, on top of the built-in variants. A missing config file leaves the
-// registry untouched. Reloading merges again, so editing a definition takes
-// effect without a restart; removing a name from the file needs a restart.
+// LoadModels merges the "models" section of the static config file into the
+// model registry, on top of the built-in variants. A missing config file
+// leaves the registry untouched. Reloading merges again, so editing a
+// definition takes effect without a restart; removing a name from the file
+// needs a restart.
 func LoadModels() {
-	overrides, err := readModelConfig(ConfigPath())
+	overrides, err := readModelConfig(StaticConfigPath())
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
-			slog.Warn("failed to read model definitions from config", "path", ConfigPath(), "err", err)
+			slog.Warn("failed to read model definitions from config", "path", StaticConfigPath(), "err", err)
 		}
 		overrides = nil
 	}

@@ -1,13 +1,12 @@
-# Example go-asr-bot configuration.
+# Example static go-asr-bot configuration, delivered via GitOps.
 # Copy to /opt/go-asr-bot/config.yaml (or the path in CONFIG_PATH).
-# Environment variables override the values in this file.
+# The bot never writes this file. Runtime choices made from Telegram
+# (language, model) are stored separately in state.yaml.
+# TELEGRAM_BOT_TOKEN is not read from this file; set it in the environment.
 
 log_level: info
 user_id: 0
-language: ""
-default_model: parakeet-tdt-0.6b-v3-q4_k
 crispasr_threads: 4
-telegram_token: ""
 
 # Model variants available for download and selection. The built-in variants
 # are merged with this section, so a new entry is enough to add a model:

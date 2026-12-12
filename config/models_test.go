@@ -141,45 +141,34 @@ models:
 	}
 }
 
-func TestSaveWritesModels(t *testing.T) {
+func TestSaveDynamicDoesNotWriteModels(t *testing.T) {
 	const name = "test-config-saved"
-	t.Cleanup(func() { UnregisterModelVariant(name) })
+	UnregisterModelVariant(name)
 
-	path := filepath.Join(t.TempDir(), "config.yaml")
-	t.Setenv("CONFIG_PATH", path)
+	dir := t.TempDir()
+	staticPath := filepath.Join(dir, "config.yaml")
+	dynamicPath := filepath.Join(dir, "state.yaml")
+	t.Setenv("CONFIG_PATH", staticPath)
+	t.Setenv("DYNAMIC_CONFIG_PATH", dynamicPath)
 
-	cfg := &Config{
-		LogLevel:     "info",
-		DefaultModel: name,
-		Models: map[string]ModelVariant{
-			name: {
-				ModelFile: "saved.gguf",
-				BaseURL:   "https://example.com/saved",
-				Backend:   "crispasr",
-			},
-		},
-	}
-	if err := Save(cfg); err != nil {
-		t.Fatalf("Save: %v", err)
+	if err := SaveDynamic("it", name); err != nil {
+		t.Fatalf("SaveDynamic: %v", err)
 	}
 
-	data, err := os.ReadFile(path)
+	if _, err := os.Stat(staticPath); !os.IsNotExist(err) {
+		t.Fatalf("static file must not be created by SaveDynamic, stat err = %v", err)
+	}
+
+	data, err := os.ReadFile(dynamicPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := string(data)
-	for _, want := range []string{"models:", name + ":", "model_file: saved.gguf", "base_url: https://example.com/saved"} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("saved config does not contain %q:\n%s", want, text)
-		}
+	if strings.Contains(string(data), "models") || strings.Contains(string(data), "saved.gguf") {
+		t.Fatalf("state file must not contain model definitions:\n%s", data)
 	}
 
 	LoadModels()
-	got, ok := ModelVariantFor(name)
-	if !ok {
-		t.Fatal("saved model was not loaded again")
-	}
-	if got.ModelFile != "saved.gguf" || got.BaseURL != "https://example.com/saved" {
-		t.Fatalf("loaded model = %+v", got)
+	if _, ok := ModelVariantFor(name); ok {
+		t.Fatal("model from state file must not be registered; models come from the static file")
 	}
 }

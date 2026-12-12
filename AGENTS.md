@@ -10,28 +10,23 @@ ASR transcription via **CrispASR**: CrispASR C library wrapping 26+ ASR backends
 TELEGRAM_BOT_TOKEN=your_token CGO_ENABLED=1 go run .
 ```
 
-Model can be overridden with `--model` flag or `ASR_DEFAULT_MODEL` env var. Language can be set with `--lang` flag (ISO 639-1, e.g. `--lang it`).
+Model can be overridden with `--model` flag (session-only). Language can be set with `--lang` flag (ISO 639-1, e.g. `--lang it`).
 
 ## Configuration
 
-Config loaded from YAML (`/opt/go-asr-bot/config.yaml`) + `.env` + environment variables. Env takes precedence.
+Config is split into a static file delivered via GitOps, a dynamic state file written by the bot, and environment-only settings:
 
-| Variable             | Description                     | Default |
-| -------------------- | ------------------------------- | ------- |
-| `TELEGRAM_BOT_TOKEN` | Bot token from BotFather        | (required) |
-| `DEBUG`              | Enable debug logging            | `false` |
-| `USER_ID`            | Restrict to single user         | `0` (all) |
-| `ASR_DEFAULT_MODEL`  | Default model variant           | `parakeet-tdt-0.6b-v3-q4_k` |
-| `ASR_LANGUAGE`       | Source language (ISO 639-1)     | (none) |
-| `CRISPASR_THREADS`   | CPU threads for CrispASR        | `4` |
-| `MODELS_DIR`         | Model storage directory         | `/opt/go-asr-bot/models` |
-| `CONFIG_PATH`        | Path to YAML config file        | `/opt/go-asr-bot/config.yaml` |
+- **Static** (`config.yaml`, `CONFIG_PATH`, default `/opt/go-asr-bot/config.yaml`): `log_level` (default `info`), `user_id` (default `0` = all), `crispasr_threads` (default `4`), `models`. Never written by the bot; mounted read-only in Docker.
+- **Dynamic** (`state.yaml`, `DYNAMIC_CONFIG_PATH`, default next to the static file, else `/opt/go-asr-bot/state.yaml`): `language` (default none), `default_model` (default `parakeet-tdt-0.6b-v3-q4_k`). Written only by `config.SaveDynamic` on `/setlang` and model switches.
+- **Environment only**: `TELEGRAM_BOT_TOKEN` (required, never read from or written to any file), `MODELS_DIR` (default `/opt/go-asr-bot/models`), `CONFIG_PATH`, `DYNAMIC_CONFIG_PATH`.
 
-Model paths are always inferred from the selected model variant (via `--model` flag or `ASR_DEFAULT_MODEL`).
+Precedence: defaults < static < dynamic < `--lang`/`--model` flags. The legacy env vars `LOG_LEVEL`, `USER_ID`, `CRISPASR_THREADS`, `ASR_LANGUAGE`, `ASR_DEFAULT_MODEL` and `DEBUG` are ignored for these keys (one warning per process if set). Legacy fallback: a dynamic key absent from `state.yaml` falls back to `language`/`default_model` in the static file (presence-aware: an explicit `language: ""` in state wins); a `telegram_token` key in the static file is ignored with a warning. Both files are watched (parent dirs via fsnotify): `language`, `user_id` and model definitions hot-reload; a hand-edited `default_model` applies at restart, `crispasr_threads` at the next model switch, `log_level` at restart.
+
+Model paths are always inferred from the selected model variant (via `--model` flag or `default_model`).
 
 ### Model definitions
 
-Model variants are no longer only the compiled-in map: `LoadModels` (`config/models.go`) merges the `models` section of `config.yaml` over `defaultModelVariants`, so a new model can be added without rebuilding:
+Model variants are no longer only the compiled-in map: `LoadModels` (`config/models.go`) merges the `models` section of the static `config.yaml` over `defaultModelVariants`, so a new model can be added without rebuilding:
 
 ```yaml
 models:
@@ -42,9 +37,9 @@ models:
     # mmproj_file: optional sidecar
 ```
 
-Omitted fields fall back to the built-in entry with the same name, `backend` defaults to `crispasr`, trailing slashes on `base_url` are trimmed, and an entry without `model_file` or `base_url` is ignored with a warning. `Load`/`LoadModels` run at startup and on the config watcher; reloading merges again, removing an entry needs a restart. `Save` writes the effective registry back into `config.yaml`. Read the registry through `ModelVariantFor`, `ModelVariantNames`, `ModelVariantsSnapshot` (mutex-guarded); `RegisterModelVariant`/`UnregisterModelVariant` exist for tests and runtime additions. Do not reintroduce direct reads of a package-level map.
+Omitted fields fall back to the built-in entry with the same name, `backend` defaults to `crispasr`, trailing slashes on `base_url` are trimmed, and an entry without `model_file` or `base_url` is ignored with a warning. `Load`/`LoadModels` run at startup and on the config watcher; reloading merges again, removing an entry needs a restart. The effective registry is never written back anywhere: `SaveDynamic` persists only `language`/`default_model` to `state.yaml`. Read the registry through `ModelVariantFor`, `ModelVariantNames`, `ModelVariantsSnapshot` (mutex-guarded); `RegisterModelVariant`/`UnregisterModelVariant` exist for tests and runtime additions. Do not reintroduce direct reads of a package-level map.
 
-`Language` and `UserID` changes hot-reload via fsnotify.
+`Language` and `UserID` changes hot-reload via fsnotify (both files watched).
 
 ## Telegram bot commands
 
@@ -137,11 +132,9 @@ docker compose up -d
 
 Requires a `.env` file with `TELEGRAM_BOT_TOKEN` set.
 
-`docker-compose.yml` deliberately leaves `ASR_DEFAULT_MODEL` and `ASR_LANGUAGE` empty by default: a non-empty value there overrides `config.yaml` on every start (viper gives env precedence and ignores empty variables), so a model picked with `/models` would silently revert on the next restart.
+Data lives in named volumes, never in the project directory: `asr-data` is mounted at `/opt/go-asr-bot` (dynamic `state.yaml`) and `asr-models` at `/opt/go-asr-bot/models`. Do not bind-mount the repository at `/opt/go-asr-bot`: if that host directory is deleted or replaced (e.g. `rm -rf` + re-clone) while the container keeps running, the bind mount is orphaned and every path below it fails with `ENOENT` (`mkdir /opt/go-asr-bot/models: no such file or directory`). The container then has to be recreated with `docker compose up -d --force-recreate`.
 
-Data lives in named volumes, never in the project directory: `asr-data` is mounted at `/opt/go-asr-bot` (config.yaml) and `asr-models` at `/opt/go-asr-bot/models`. Do not bind-mount the repository at `/opt/go-asr-bot`: if that host directory is deleted or replaced (e.g. `rm -rf` + re-clone) while the container keeps running, the bind mount is orphaned and every path below it fails with `ENOENT` (`mkdir /opt/go-asr-bot/models: no such file or directory`). The container then has to be recreated with `docker compose up -d --force-recreate`.
-
-The only bind mount is a single file: `./config.yaml:/opt/go-asr-bot/config.yaml`, layered on top of the `asr-data` volume so the local file is what the bot reads and `config.Save` rewrites. It must exist before the first `docker compose up` (otherwise Docker creates a directory at that path); `scripts/install.sh` copies `config.example.yaml` to `config.yaml` when missing. Two consequences worth remembering: the container runs as root, so a rewritten file becomes host `root:root 0600` (fix with `sudo chown`), and the mount follows the inode — an editor that saves by rename replaces the host file while the container keeps the old one, and the fsnotify watcher does not see it. Edit the file in place (or `docker compose up -d --force-recreate` afterwards).
+The only bind mount is a single read-only file: `./config.yaml:/opt/go-asr-bot/config.yaml:ro`, layered on top of the `asr-data` volume. This static file is delivered via GitOps; the bot never writes it, so it stays user-owned on the host (no more root-owned rewrites). It must exist before the first `docker compose up` (otherwise Docker creates a directory at that path); `scripts/install.sh` copies `config.example.yaml` to `config.yaml` when missing. The dynamic `state.yaml` is deliberately not bind-mounted: `config.SaveDynamic` writes it atomically inside the `asr-data` volume, so Telegram choices survive restarts and GitOps syncs alike. One caveat remains for the static file: the single-file mount follows the inode, so a GitOps sync or editor that replaces the host file by rename leaves the container on the old inode — recreate the container afterwards (`docker compose up -d --force-recreate`). `docker-compose.yml` sets no config env vars anymore (files win over the legacy env names); `.env` only carries `TELEGRAM_BOT_TOKEN` (and optionally the path vars).
 
 `scripts/install.sh` pulls the published multi-arch image from GHCR (it does not build locally).
 
@@ -154,7 +147,7 @@ The only bind mount is a single file: `./config.yaml:/opt/go-asr-bot/config.yaml
 ```
 main.go              # entry point, graceful shutdown
 cmd/                 # cobra root command (bot entrypoint)
-config/              # env/file config, ModelVariant definitions, HTTP download
+config/              # static/dynamic/env config, ModelVariant definitions, HTTP download
 internal/asr/        # Engine interface + CrispASR CGO bridge
 internal/bot/        # bot struct, long-polling updates, hot-reload
 internal/handlers/   # message & command handlers
@@ -209,7 +202,7 @@ CGO_ENABLED=0 go test ./...
 CGO_ENABLED=0 go test -covermode=atomic -coverprofile=coverage.out ./...
 ```
 
-- `config/`: config precedence (defaults < YAML < env), `Save`/`Load` round trip and permissions, `ResolveModelPath` layouts, `ModelFileExists`, and the download pipeline (skip existing files, progress callback, context-cancelled downloads, mmproj sidecars, bad status, incomplete body, idle watchdog, `RepairModel` for truncated files and offline hosts).
+- `config/`: config precedence (defaults < static < dynamic, legacy env ignored, token env-only), legacy fallback from the static file, `SaveDynamic` round trip (state-only, atomic, permissions, static untouched), `ResolveModelPath` layouts, `ModelFileExists`, and the download pipeline (skip existing files, progress callback, context-cancelled downloads, mmproj sidecars, bad status, incomplete body, idle watchdog, `RepairModel` for truncated files and offline hosts).
 - `internal/handlers/`: command and callback routing against a fake Telegram API (`httptest` + `tgbotapi.NewBotAPIWithAPIEndpoint`), model menu labels and switch-status rendering, the keyboard surviving a switch edit, the fresh-message fallback when an edit fails, `findGGUF`, `downloadedModels`, `HelpText`.
 - `internal/bot/`: authorization, message classification, `SetModel` switch state/single-flight/pre-load repair/restore/re-download, `loadWithTimeout` freeing the switch after a hung load, language persistence and `Reload`. The engine factory is injectable (`Bot.newEngine`) so switches are tested without CGO.
 - `internal/asr/`: backend factory wiring and `AudioToPCM*` temp-file handling via an injected `crispASRLoad`.

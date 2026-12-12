@@ -3,22 +3,17 @@ services:
     image: ghcr.io/cesto93/go-asr-bot:latest
     env_file:
       - .env
-    environment:
-      # Leave these unset to let config.yaml (written by /models and
-      # /setlang) win. A non-empty value here overrides the saved choice on
-      # every start, so a freshly selected model would not survive a restart.
-      - ASR_DEFAULT_MODEL=${ASR_DEFAULT_MODEL:-}
-      - ASR_LANGUAGE=${ASR_LANGUAGE:-}
-      - DEBUG=${DEBUG:-false}
-      - USER_ID=${USER_ID:-0}
-      - ASR_MODEL=${ASR_MODEL:-}
     volumes:
-      # Local config.yaml bind-mounted over the copy inside the asr-data
-      # volume, so the bot reads (and rewrites) the file in the project
-      # directory. Create it once with: cp config.example.yaml config.yaml
+      # Static config delivered via GitOps, mounted read-only: the bot
+      # never writes it. Create it once with:
+      # cp config.example.yaml config.yaml
       # A missing host file makes Docker create a directory instead, so the
       # bot would start without config.
-      - ./config.yaml:/opt/go-asr-bot/config.yaml
+      - ./config.yaml:/opt/go-asr-bot/config.yaml:ro
+      # Dynamic state (language, default model) is written by the bot to
+      # state.yaml inside the asr-data volume. It is deliberately not
+      # bind-mounted from the host, so GitOps syncs of the static config
+      # can never clobber choices made from Telegram.
       - asr-data:/opt/go-asr-bot
       - asr-models:/opt/go-asr-bot/models
     restart: unless-stopped
