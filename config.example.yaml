@@ -17,14 +17,6 @@ crispasr_threads: 4
 #     backend: crispasr
 #     mmproj_file: mmproj-my-model.gguf   # optional
 models:
-  cohere-transcribe-q8_0:
-    model_file: cohere-transcribe-q8_0.gguf
-    base_url: https://huggingface.co/cstr/cohere-transcribe-03-2026-GGUF/resolve/main
-    backend: crispasr
-  cohere-transcribe-q4_k:
-    model_file: cohere-transcribe-q4_k.gguf
-    base_url: https://huggingface.co/cstr/cohere-transcribe-03-2026-GGUF/resolve/main
-    backend: crispasr
   cohere-transcribe-2-q8_0:
     model_file: cohere-transcribe-2-q8_0.gguf
     base_url: https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF/resolve/main
