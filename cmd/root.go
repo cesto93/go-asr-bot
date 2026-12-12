@@ -12,30 +12,13 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var (
-	flagModel string
-	flagLang  string
-)
-
-func init() {
-	rootCmd.Flags().StringVar(&flagModel, "model", "", "ASR model name")
-	rootCmd.Flags().StringVar(&flagLang, "lang", "", "Source language (ISO 639-1, e.g. en, fr, de)")
-}
-
 var rootCmd = &cobra.Command{
 	Use:   "go-asr-bot",
 	Short: "Telegram bot for ASR transcription",
 	Run: func(cmd *cobra.Command, args []string) {
 		cfg := config.Load()
 
-		if flagLang != "" {
-			cfg.Language = flagLang
-		}
-
-		modelName := flagModel
-		if modelName == "" {
-			modelName = cfg.DefaultModel
-		}
+		modelName := cfg.DefaultModel
 		v, ok := config.ModelVariantFor(modelName)
 		if !ok {
 			slog.Error("unknown model", "name", modelName, "available", config.ModelVariantNames())

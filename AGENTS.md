@@ -10,8 +10,6 @@ ASR transcription via **CrispASR**: CrispASR C library wrapping 26+ ASR backends
 TELEGRAM_BOT_TOKEN=your_token CGO_ENABLED=1 go run .
 ```
 
-Model can be overridden with `--model` flag (session-only). Language can be set with `--lang` flag (ISO 639-1, e.g. `--lang it`).
-
 ## Configuration
 
 Config is split into a static file delivered via GitOps, a dynamic state file written by the bot, and environment-only settings:
@@ -20,9 +18,9 @@ Config is split into a static file delivered via GitOps, a dynamic state file wr
 - **Dynamic** (`state.yaml`, `DYNAMIC_CONFIG_PATH`, default next to the static file, else `/opt/go-asr-bot/state.yaml`): `language` (default none), `default_model` (default `parakeet-tdt-0.6b-v3-q4_k`). Written only by `config.SaveDynamic` on `/setlang` and model switches.
 - **Environment only**: `TELEGRAM_BOT_TOKEN` (required, never read from or written to any file), `MODELS_DIR` (default `/opt/go-asr-bot/models`), `CONFIG_PATH`, `DYNAMIC_CONFIG_PATH`.
 
-Precedence: defaults < static < dynamic < `--lang`/`--model` flags. The legacy env vars `LOG_LEVEL`, `USER_ID`, `CRISPASR_THREADS`, `ASR_LANGUAGE`, `ASR_DEFAULT_MODEL` and `DEBUG` are ignored for these keys (one warning per process if set). Legacy fallback: a dynamic key absent from `state.yaml` falls back to `language`/`default_model` in the static file (presence-aware: an explicit `language: ""` in state wins); a `telegram_token` key in the static file is ignored with a warning. Both files are watched (parent dirs via fsnotify): `language`, `user_id` and model definitions hot-reload; a hand-edited `default_model` applies at restart, `crispasr_threads` at the next model switch, `log_level` at restart.
+Precedence: defaults < static < dynamic. There are no config CLI flags (`cmd/root.go` defines none); the files plus the token env var are the only configuration source. The legacy env vars `LOG_LEVEL`, `USER_ID`, `CRISPASR_THREADS`, `ASR_LANGUAGE`, `ASR_DEFAULT_MODEL` and `DEBUG` are ignored for these keys (one warning per process if set). Legacy fallback: a dynamic key absent from `state.yaml` falls back to `language`/`default_model` in the static file (presence-aware: an explicit `language: ""` in state wins); a `telegram_token` key in the static file is ignored with a warning. Both files are watched (parent dirs via fsnotify): `language`, `user_id` and model definitions hot-reload; a hand-edited `default_model` applies at restart, `crispasr_threads` at the next model switch, `log_level` at restart.
 
-Model paths are always inferred from the selected model variant (via `--model` flag or `default_model`).
+Model paths are always inferred from the selected model variant (`default_model` from `state.yaml`).
 
 ### Model definitions
 
@@ -186,7 +184,7 @@ Each model variant lives in its own subdirectory named after the model `.gguf` f
 - If a model directory contains a subdirectory instead of the expected file (e.g. from an older download), `ResolveModelPath` in `config/models.go` drills one level deeper automatically.
 - `ModelFileExists` (stat only, no network) is what the bot and startup use to decide whether to download; `RepairModel` is the heavier variant: it HEADs the published file, compares `Content-Length` with the local size, and re-downloads when they differ. This exists because a model left truncated by an interrupted download of an older release was never picked up again (the file already existed) and failed to load on every selection.
 - Model paths also support an `mmproj-*` sidecar file (not currently used by CrispASR, but kept for potential future mmproj support).
-- The `--model` flag accepts variant names (e.g. `parakeet-tdt-0.6b-v3-q8_0`), not raw file paths.
+- `default_model` accepts variant names (e.g. `parakeet-tdt-0.6b-v3-q8_0`), not raw file paths.
 - `Bot.Run` handles every update in its own goroutine, so a long model download/load or a transcription never blocks the rest of the bot. Because of that, shared state is guarded: `Bot.mu` (engine, model name, cfg, authorized user), `Handler.mu` (current `asr.Engine`) and `crispasrEngine.mu` (serializes all calls into a CrispASR session). Keep that ordering — never call back into `Bot` while holding `Handler.mu`.
 - `Bot.SetModel` is single-flight (`switchMu` with `TryLock`): a second click while a switch is running is refused instead of starting another download. The refusal names what is running (`model (stage, elapsed)`), because a slow download/load used to be indistinguishable from a wedged one. It downloads if needed, closes the old engine **before** loading the new one (two models in memory can OOM the container), restores the previous model if loading fails, and logs every step (download, close, load, switch) with timings.
 - The switch state lives in `Bot.switching` (`stateMu`), exposed through `SwitchStatus()`. `SetModel` sets a stage (`preparing`, `downloading`, `closing previous model`, `loading`, `restoring previous model`, `saving config`) and a heartbeat goroutine logs `model switch still running` every 20s plus a WARN after 10 minutes, so a C-level hang in `crispasr_session_open` is visible in the logs even though it cannot be interrupted. Every long step is also bounded: the download/repair runs under `switchDownloadTimeout` (20min, `context.WithTimeout` + `DownloadModelWithProgressCtx`), the C load under `switchLoadTimeout` (90s, `loadWithTimeout` abandons and closes a late engine) and the close under `switchCloseTimeout` (30s, `closeWithTimeout`), so a stuck step frees `switchMu` instead of blocking every later click behind "Already switching" forever. The Telegram client (`api.Client`, 90s, above the 60s long-poll) means `answerCallbackQuery`/edits cannot hang the callback spinner indefinitely.

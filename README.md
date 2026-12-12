@@ -24,7 +24,7 @@ Configuration is split into two YAML files plus environment variables:
 - **Dynamic** (`state.yaml`, default next to the static file, `DYNAMIC_CONFIG_PATH`): written by the bot when the language or model is changed from Telegram. Holds `language` (default none) and `default_model` (default `parakeet-tdt-0.6b-v3-q4_k`). Do not deliver it via GitOps.
 - **Environment only**: `TELEGRAM_BOT_TOKEN` (required; never read from or written to any file), `MODELS_DIR` (default `/opt/go-asr-bot/models`) and the two path variables above.
 
-Precedence is built-in defaults < static file < dynamic file < `--lang`/`--model` flags (session-only). The legacy env vars `LOG_LEVEL`, `USER_ID`, `CRISPASR_THREADS`, `ASR_LANGUAGE` and `ASR_DEFAULT_MODEL` no longer override file values (a warning is logged if they are set).
+Precedence is built-in defaults < static file < dynamic file. There are no config CLI flags; the two files (plus the token env var) are the only configuration source. The legacy env vars `LOG_LEVEL`, `USER_ID`, `CRISPASR_THREADS`, `ASR_LANGUAGE` and `ASR_DEFAULT_MODEL` no longer override file values (a warning is logged if they are set).
 
 Model paths are inferred from the variant name. Both files are watched: `language`, `user_id` and model definitions hot-reload via fsnotify. A hand-edited `default_model` applies at the next restart, `crispasr_threads` at the next model switch, and `log_level` after a restart.
 

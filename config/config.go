@@ -64,7 +64,7 @@ type Config struct {
 	// Language hint for transcription (ISO 639-1, e.g. "en", "fr", "de")
 	Language string
 
-	// DefaultModel is the model variant used when no --model flag is given
+	// DefaultModel is the model variant loaded at startup
 	DefaultModel string
 
 	// Models is the effective model registry: the built-in variants merged

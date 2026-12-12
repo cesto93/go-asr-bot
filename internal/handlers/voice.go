@@ -12,7 +12,7 @@ func (h *Handler) handleVoice(msg *tgbotapi.Message) error {
 	engine := h.engine()
 	if engine == nil {
 		slog.Warn("ASR model not available for voice message", "chat", msg.Chat.ID)
-		return h.sendText(msg.Chat.ID, "ASR model not available. Please download a model first using `go run . pull --model <name>`.")
+		return h.sendText(msg.Chat.ID, "ASR model not available. Please download a model first using /models.")
 	}
 
 	h.sendTranscribing(msg.Chat.ID)
